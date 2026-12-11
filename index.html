@@ -13,6 +13,7 @@
   header b { font-size:16px; } header b i { color:var(--pt); font-style:normal; }
   select,input,button { background:var(--panel); color:var(--fg); border:1px solid var(--line); border-radius:6px; padding:5px 8px; font:inherit; }
   input[type=number] { width:62px; }
+  #rules2 > span { display:inline-block; margin:0 14px 6px 0; }
   button { cursor:pointer; } button:hover { border-color:var(--pt); }
   #state { margin:12px 14px; padding:12px 14px; border-radius:10px; background:var(--panel); border-left:4px solid var(--muted); }
   #state.down { border-color:var(--dn); } #state.up { border-color:var(--up); }
@@ -37,6 +38,10 @@
   <span><label><input id="ord" type="checkbox" checked> 선 순서 정렬 필요 (입술·이빨·턱이 한 방향으로 벌어져야 시작)</label></span>
   <span>해제: 턱(파란선) <select id="brk"><option value="close">종가 마감</option><option value="touch">꼬리 터치</option></select> 돌파 <input id="hold" type="number" value="1"> 봉 연속</span>
 </div>
+<div class="row" id="rules2" style="margin:0 14px 8px;color:var(--muted)">
+    <span>패닉: 최근 <input id="pw" type="number" value="6">봉에서 <input id="pk" type="number" value="5" step="0.5">ATR 이상 움직임 + 거래량 평소의 <input id="pv" type="number" value="3" step="0.5">배 이상</span>
+    <span>횡보 판정: 20·50이평 간격이 <input id="flat" type="number" value="1" step="0.25">ATR 미만</span>
+  </div>
 <div id="chart"></div>
 <div id="log"></div>
 <script src="vendor/lightweight-charts.standalone.production.js"></script>
@@ -71,30 +76,42 @@
         data = d; draw();
       }).catch(function (e) { $('state').innerHTML = '<h2>시세를 받지 못했어요</h2><p>' + e.message + '</p>'; });
   }
+
+  function opts() {
+    return { reg: { n: +$('n').value, m: +$('m').value, brk: $('brk').value, hold: +$('hold').value, order: $('ord').checked },
+             cls: { pw: +$('pw').value, pk: +$('pk').value, pv: +$('pv').value, flat: +$('flat').value } };
+  }
+  var ONE = { downOne: 1, upOne: 1 }, PAN = { panicSell: 1, panicBuy: 1 };
+  function analyse(d) {
+    var o = opts(), A = JunoBot.alligator(d), R = JunoBot.regime(d, A, o.reg), C = JunoBot.classify(d, A, R, o.cls), ev = [], i;
+    for (i = 1; i < C.length; i++) if (C[i] !== C[i - 1]) ev.push({ i: i, from: C[i - 1], to: C[i] });
+    return { A: A, R: R, C: C, ev: ev };
+  }
+  function cardHtml(d, x) {
+    var i = x.C.length - 1, k = x.C[i], L = JunoBot.LABELS[k], inf = x.C.info[i], jv = x.A.jaw[i], extra = '';
+    if (ONE[k] && jv != null) extra = '<p>해제선(턱) ' + jv.toFixed(1) + ' · 현재가 ' + d.c[i].toFixed(1) + '</p>';
+    if (PAN[k]) extra = '<p>최근 가격 변동 ' + Math.abs(inf.chg).toFixed(1) + ' ATR · 거래량 평소의 ' + inf.vm.toFixed(1) + '배</p>';
+    return { cls: 'card', color: L.color, html: '<h2>' + L.name + '</h2><p>' + L.guide + '</p>' + extra };
+  }
+  function evText(e) { return JunoBot.LABELS[e.from].name + ' → ' + JunoBot.LABELS[e.to].name; }
+
   function draw() {
-    if (!data) return; var d = data, A = JunoBot.alligator(d);
-    var R = JunoBot.regime(d, A, { n: +$('n').value, m: +$('m').value, brk: $('brk').value, hold: +$('hold').value, order: $('ord').checked });
+    if (!data) return; var d = data, x = analyse(d);
     candle.setData(d.t.map(function (t, i) { return { time: t, open: d.o[i], high: d.h[i], low: d.l[i], close: d.c[i] }; }));
     function ln(s, a) { var o = []; a.forEach(function (v, i) { if (v != null) o.push({ time: d.t[i], value: v }); }); s.setData(o); }
-    ln(jaw, A.jaw); ln(teeth, A.teeth); ln(lips, A.lips);
-    var mk = [], log = [];
-    R.forEach(function (r, i) {
-      if (!r.ev) return;
-      var prev = r.ev === 'end' ? R[i - 1].s : r.s, down = prev === 'down';
-      var txt = r.ev === 'start' ? (down ? '하락 원웨이 시작' : '상승 원웨이 시작') : '원웨이 해제 (턱 돌파)';
-      mk.push({ time: d.t[i], position: down ? 'aboveBar' : 'belowBar', shape: down ? 'arrowDown' : 'arrowUp',
-        color: r.ev === 'start' ? (down ? '#ef5350' : '#26a69a') : '#5b9dff', text: r.ev === 'start' ? '원웨이' : '해제' });
-      log.push({ i: i, txt: txt, cls: r.ev === 'end' ? 'e' : down ? 'd' : 's' });
+    ln(jaw, x.A.jaw); ln(teeth, x.A.teeth); ln(lips, x.A.lips);
+    var mk = [];
+    x.ev.forEach(function (e) {   // 차트에는 패닉·원웨이의 시작과 해제만 표시 (나머지 변화는 아래 기록에)
+      var L = JunoBot.LABELS, up = e.to === 'upOne' || e.to === 'panicBuy', dn = e.to === 'downOne' || e.to === 'panicSell';
+      if (PAN[e.to] || ONE[e.to]) mk.push({ time: d.t[e.i], position: dn ? 'aboveBar' : 'belowBar', shape: dn ? 'arrowDown' : 'arrowUp', color: L[e.to].color, text: L[e.to].name });
+      else if (ONE[e.from] || PAN[e.from]) mk.push({ time: d.t[e.i], position: ONE[e.from] && e.from === 'downOne' || e.from === 'panicSell' ? 'belowBar' : 'aboveBar', shape: 'circle', color: '#5b9dff', text: '끝' });
     });
     candle.setMarkers(mk);
-    var last = R[R.length - 1], i = R.length - 1, jv = A.jaw[i];
-    var s = $('state');
-    if (last.s === 'none') { s.className = ''; s.innerHTML = '<h2>일반장</h2><p>원웨이 조건이 아니에요. 이평(20/50/200, VWMA 100) 지지·저항 매매 구간.</p>'; }
-    else { s.className = last.s; s.innerHTML = '<h2>' + (last.s === 'down' ? '하락 원웨이 · 숏만 허용 (롱 차단)' : '상승 원웨이 · 롱만 허용 (숏 차단)') + '</h2><p>해제선(턱): ' + jv.toFixed(1) + ' · 현재가 ' + d.c[i].toFixed(1) + ' (' + (last.s === 'down' ? '위로' : '아래로') + ' ' + Math.abs(d.c[i] - jv).toFixed(1) + ' 돌파하면 해제)</p>'; }
-    $('log').innerHTML = '<b>최근 장세 변화</b>' + log.slice(-12).reverse().map(function (x) {
-      var dt = new Date(d.t[x.i] * 1000); return '<div class="' + x.cls + '">' + dt.toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' · ' + x.txt + '</div>'; }).join('');
+    var c = cardHtml(d, x), s = $('state'); s.className = ''; s.style.borderLeftColor = c.color; s.innerHTML = c.html;
+    $('log').innerHTML = '<b>최근 장세 변화</b>' + x.ev.slice(-14).reverse().map(function (e) {
+      var dt = new Date(d.t[e.i] * 1000); return '<div style="color:' + JunoBot.LABELS[e.to].color + '">' + dt.toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' · ' + evText(e) + '</div>'; }).join('');
   }
-  ['n', 'm', 'brk', 'hold', 'ord'].forEach(function (id) { $(id).addEventListener('change', draw); });
+  ['n', 'm', 'brk', 'hold', 'ord', 'pw', 'pk', 'pv', 'flat'].forEach(function (id) { $(id).addEventListener('change', draw); });
   $('sym').addEventListener('change', load); $('reload').addEventListener('click', load);
   load(); setInterval(load, 60000);
 })();

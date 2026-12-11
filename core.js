@@ -55,6 +55,47 @@
     }
     return out;
   }
-  var api = { rma: rma, sma: sma, alligator: alligator, regime: regime };
+  /* 7단계 장세: panicSell / downOne / down / range / up / upOne / panicBuy
+     패닉: 최근 pw봉 동안 종가가 ATR의 pk배 이상 움직이고 그 사이 거래량이 평균(20봉)의 pv배 이상 터짐. 조건이 끝나도 pcool봉은 유지.
+     하락장/상승장: 원웨이가 아니고, 20이평과 50이평이 ATR의 flat배 이상 벌어졌고 가격이 50이평 반대편에 있음. 나머지는 횡보. */
+  var LABELS = {
+    panicSell: { name: '패닉셀', color: '#ff1744', guide: '급락 중 · 쫓아 팔지도, 받아 사지도 않고 지켜보는 구간 (임시 기준)' },
+    downOne:   { name: '하락 원웨이', color: '#ef5350', guide: '숏만 허용 · 롱 차단' },
+    down:      { name: '하락장', color: '#ff8a65', guide: '이평 저항 자리 숏 위주 (임시 기준)' },
+    range:     { name: '횡보장', color: '#8a90a0', guide: '이평 지지·저항 양방향 (임시 기준)' },
+    up:        { name: '상승장', color: '#4db6ac', guide: '이평 지지 자리 롱 위주 (임시 기준)' },
+    upOne:     { name: '상승 원웨이', color: '#26a69a', guide: '롱만 허용 · 숏 차단' },
+    panicBuy:  { name: '패닉바이', color: '#00e676', guide: '급등 중 · 쫓아 사지도, 숏 치지도 않고 지켜보는 구간 (임시 기준)' }
+  };
+  function atr(d, p) {
+    var tr = d.c.map(function (c, i) { var pc = i ? d.c[i - 1] : d.o[i]; return Math.max(d.h[i] - d.l[i], Math.abs(d.h[i] - pc), Math.abs(d.l[i] - pc)); });
+    return rma(tr, p || 14);
+  }
+  function classify(d, A, R, P) {
+    P = Object.assign({ pw: 6, pk: 5, pv: 3, pcool: 6, flat: 1 }, P || {});
+    var N = d.c.length, a = atr(d, 14), s20 = sma(d.c, 20), s50 = sma(d.c, 50), va = sma(d.v, 20), out = [], last = -1e9, dir = 0, i, j;
+    out.info = [];
+    for (i = 0; i < N; i++) {
+      var cond = 0, chg = 0, vm = 0;
+      if (i >= P.pw && a[i] != null && va[i] != null) {
+        chg = (d.c[i] - d.c[i - P.pw]) / a[i]; var big = false;
+        for (j = i - P.pw + 1; j <= i; j++) if (va[i] > 0) { vm = Math.max(vm, d.v[j] / va[i]); if (d.v[j] / va[i] >= P.pv) big = true; }
+        if (big && chg <= -P.pk) cond = -1; else if (big && chg >= P.pk) cond = 1;
+      }
+      if (cond) { last = i; dir = cond; }
+      var k;
+      if (i - last <= P.pcool) k = dir < 0 ? 'panicSell' : 'panicBuy';
+      else if (R[i].s === 'down') k = 'downOne';
+      else if (R[i].s === 'up') k = 'upOne';
+      else if (s50[i] == null || a[i] == null) k = 'range';
+      else {
+        var gap = (s20[i] - s50[i]) / a[i];
+        k = gap <= -P.flat && d.c[i] < s50[i] ? 'down' : gap >= P.flat && d.c[i] > s50[i] ? 'up' : 'range';
+      }
+      out.push(k); out.info.push({ chg: chg, vm: vm });
+    }
+    return out;
+  }
+  var api = { rma: rma, sma: sma, atr: atr, alligator: alligator, regime: regime, classify: classify, LABELS: LABELS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.JunoBot = api;
 })(typeof window !== 'undefined' ? window : globalThis);

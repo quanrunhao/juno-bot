@@ -33,6 +33,10 @@
     <span>해제 <select id="brk"><option value="close">종가 마감</option><option value="touch">꼬리 터치</option></select> <input id="hold" type="number" value="1">봉 연속</span>
     <button id="snd">🔔 소리 켜기 (한 번 눌러야 해요)</button>
   </div>
+  <div class="row">
+    <span>패닉: 최근 <input id="pw" type="number" value="6">봉에서 <input id="pk" type="number" value="5" step="0.5">ATR 이상 움직임 + 거래량 평소의 <input id="pv" type="number" value="3" step="0.5">배 이상</span>
+    <span>횡보 판정: 20·50이평 간격이 <input id="flat" type="number" value="1" step="0.25">ATR 미만</span>
+  </div>
   <div id="beat"></div>
   <div id="log"></div>
 </div>
@@ -80,29 +84,41 @@
     }).catch(function (e) { $('beat').textContent = '⚠ 시세 받기 실패: ' + e.message + ' (다음 주기에 다시 시도)'; })
       .then(function () { loading = false; });
   }
+
+  function opts() {
+    return { reg: { n: +$('n').value, m: +$('m').value, brk: $('brk').value, hold: +$('hold').value, order: $('ord').checked },
+             cls: { pw: +$('pw').value, pk: +$('pk').value, pv: +$('pv').value, flat: +$('flat').value } };
+  }
+  var ONE = { downOne: 1, upOne: 1 }, PAN = { panicSell: 1, panicBuy: 1 };
+  function analyse(d) {
+    var o = opts(), A = JunoBot.alligator(d), R = JunoBot.regime(d, A, o.reg), C = JunoBot.classify(d, A, R, o.cls), ev = [], i;
+    for (i = 1; i < C.length; i++) if (C[i] !== C[i - 1]) ev.push({ i: i, from: C[i - 1], to: C[i] });
+    return { A: A, R: R, C: C, ev: ev };
+  }
+  function cardHtml(d, x) {
+    var i = x.C.length - 1, k = x.C[i], L = JunoBot.LABELS[k], inf = x.C.info[i], jv = x.A.jaw[i], extra = '';
+    if (ONE[k] && jv != null) extra = '<p>해제선(턱) ' + jv.toFixed(1) + ' · 현재가 ' + d.c[i].toFixed(1) + '</p>';
+    if (PAN[k]) extra = '<p>최근 가격 변동 ' + Math.abs(inf.chg).toFixed(1) + ' ATR · 거래량 평소의 ' + inf.vm.toFixed(1) + '배</p>';
+    return { cls: 'card', color: L.color, html: '<h2>' + L.name + '</h2><p>' + L.guide + '</p>' + extra };
+  }
+  function evText(e) { return JunoBot.LABELS[e.from].name + ' → ' + JunoBot.LABELS[e.to].name; }
+
   function fmt(t) { var d = new Date(t * 1000); return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
   function draw() {
     var d = data; if (!d || !d.c.length) return;
-    var A = JunoBot.alligator(d), R = JunoBot.regime(d, A, { n: +$('n').value, m: +$('m').value, brk: $('brk').value, hold: +$('hold').value, order: $('ord').checked });
-    var i = R.length - 1, last = R[i], jv = A.jaw[i], log = [];
-    R.forEach(function (r, k) {
-      if (!r.ev) return; var down = (r.ev === 'end' ? R[k - 1].s : r.s) === 'down';
-      log.push('<div class="' + (r.ev === 'end' ? 'e' : down ? 'd' : 's') + '">' + fmt(d.t[k]) + ' · ' +
-        (r.ev === 'start' ? (down ? '하락 원웨이 시작' : '상승 원웨이 시작') : '원웨이 해제 (턱 돌파)') + '</div>');
-    });
-    var s = $('state');
-    if (last.s === 'none') { s.className = 'card'; s.innerHTML = '<h2>일반장</h2><p>원웨이 조건이 아니에요. 이평 지지·저항 매매 구간.</p>'; }
-    else if (jv != null) { s.className = 'card ' + last.s; s.innerHTML = '<h2>' + (last.s === 'down' ? '하락 원웨이 · 숏만 (롱 차단)' : '상승 원웨이 · 롱만 (숏 차단)') +
-      '</h2><p>해제선(턱) ' + jv.toFixed(1) + ' · 현재가 ' + d.c[i].toFixed(1) + '</p>'; }
-    $('log').innerHTML = '<b>최근 장세 변화</b>' + log.slice(-10).reverse().join('');
-    var key = last.s; if (lastSt !== null && key !== lastSt && d.t[i] > lastEvT) beep(key === 'none' ? 2 : 3);
-    lastSt = key; lastEvT = d.t[i];
+    var x = analyse(d), c = cardHtml(d, x), s = $('state');
+    s.className = c.cls; s.style.borderLeftColor = c.color; s.innerHTML = c.html;
+    $('log').innerHTML = '<b>최근 장세 변화</b>' + x.ev.slice(-12).reverse().map(function (e) {
+      return '<div style="color:' + JunoBot.LABELS[e.to].color + '">' + fmt(d.t[e.i]) + ' · ' + evText(e) + '</div>'; }).join('');
+    var key = x.C[x.C.length - 1], t = d.t[d.t.length - 1];
+    if (lastSt !== null && key !== lastSt && t > lastEvT) beep(PAN[key] ? 4 : ONE[key] ? 3 : 2);
+    lastSt = key; lastEvT = t;
   }
   setInterval(function () {   // 살아있음 표시: 이 줄이 멈춰 있으면 페이지가 멈춘 거예요
     var sec = ok ? Math.round((Date.now() - ok) / 1000) : -1;
     if (sec >= 0) $('beat').textContent = '마지막 갱신 ' + sec + '초 전' + (sec > 180 ? ' ⚠ 오래됨 – 새로고침 해 주세요' : '');
   }, 5000);
-  ['n', 'm', 'brk', 'hold', 'ord'].forEach(function (id) { $(id).addEventListener('change', draw); });
+  ['n', 'm', 'brk', 'hold', 'ord', 'pw', 'pk', 'pv', 'flat'].forEach(function (id) { $(id).addEventListener('change', draw); });
   $('sym').addEventListener('change', function () { lastSt = null; load(); });
   load(); setInterval(load, 30000);
 })();

@@ -9,3 +9,6 @@ for (let i = 0; i < 400; i++) {
 }
 const A = B.alligator(d), R = B.regime(d, A);
 R.forEach((r, i) => r.ev && console.log(i, r.ev, r.s, d.c[i].toFixed(2)));
+// 7단계
+const C = B.classify(d, A, R), cnt = {}; let prev = '';
+C.forEach((k, i) => { if (k !== prev) { console.log(i, B.LABELS[k].name); prev = k; } cnt[k] = (cnt[k] || 0) + 1; });
