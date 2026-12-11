@@ -34,11 +34,11 @@
   }
   /* 장세 판별. 봉마다 { s: 'down'|'up'|'none' , ev: 'start'|'end'|null } 를 돌려준다.
      시작: 최근 n봉 중 m봉 이상이 세 선 전부의 아래(위)에서 마감하고, 지금 봉도 그렇다.
-     기울기(sk)·입 벌림(gk)·거래량(vk)은 0이면 끔. 해제 후 cool봉은 새 시작 금지.
+     기울기(sk)·입 벌림(gk)·거래량(vk)은 0이면 끔. 해제 후 cool봉은 새 시작 금지. minMin분 이하로 끝난 원웨이는 시작·해제 모두 삭제(0이면 끔).
      order=true 면 선 순서도 정렬돼야 시작(하락: 입술<이빨<턱, 상승: 반대) — 선이 엉킨 구간의 헛시작을 줄인다.
      해제: 턱(Jaw)을 반대로 뚫으면 끝. brk: 'close'(종가 마감) | 'touch'(꼬리만 닿아도), hold: 연속 몇 봉 */
   function regime(d, A, P) {
-    P = Object.assign({ n: 12, m: 10, brk: 'close', hold: 1, order: true, sk: 1.5, gk: 1, vk: 1.2, cool: 12 }, P || {});
+    P = Object.assign({ n: 12, m: 10, brk: 'close', hold: 1, order: true, minMin: 30, sk: 1.5, gk: 1, vk: 1.2, cool: 12 }, P || {});
     var N = d.c.length, out = [], st = 'none', run = 0, i, k, endAt = -1e9;
     var a = atr(d, 14), vs = sma(d.v, P.n), vl = sma(d.v, 100), SW = 12;
     for (i = 0; i < N; i++) {
@@ -69,6 +69,18 @@
         if (run >= P.hold) { st = 'none'; o.ev = 'end'; run = 0; endAt = i; }
       }
       o.s = st; out.push(o);
+    }
+    // 너무 짧게 끝난 원웨이(시작~해제가 minMin분 이하)는 시작과 해제를 함께 지운다. 아직 안 끝난 것은 그대로 둔다.
+    if (P.minMin > 0) {
+      var sIdx = -1;
+      for (i = 0; i < out.length; i++) {
+        if (out[i].ev === 'start') sIdx = i;
+        else if (out[i].ev === 'end' && sIdx >= 0) {
+          var mins = d.t ? (d.t[i] - d.t[sIdx]) / 60 : (i - sIdx) * 5;
+          if (mins <= P.minMin) { for (k = sIdx; k <= i; k++) { out[k].s = 'none'; out[k].ev = null; } }
+          sIdx = -1;
+        }
+      }
     }
     return out;
   }

@@ -42,6 +42,7 @@
 </div>
 <div class="row" id="rules2" style="margin:0 14px 8px;color:var(--muted)">
     <span>원웨이는 가파르고 거래량이 있어야: 턱 기울기 <input id="sk" type="number" value="1.5" step="0.25">ATR/12봉 · 입 벌림 <input id="gk" type="number" value="1" step="0.25">ATR · 거래량 평소의 <input id="vk" type="number" value="1.2" step="0.25">배 (0이면 끔) · 해제 후 <input id="cool" type="number" value="12">봉 쉬기</span>
+    <span>원웨이가 <input id="mn" type="number" value="30">분 이하로 끝나면 없던 일로 (0이면 끔)</span>
     <span>패닉: 최근 <input id="pw" type="number" value="6">봉에서 <input id="pk" type="number" value="5" step="0.5">ATR 이상 움직임 + 거래량 평소의 <input id="pv" type="number" value="3" step="0.5">배 이상</span>
     <span>횡보 판정: 20·50이평 간격이 <input id="flat" type="number" value="1" step="0.25">ATR 미만</span>
   </div>
@@ -84,7 +85,7 @@
       .then(function () { loading = false; $('more').textContent = '⏪ 과거 더 불러오기 (+3일)'; });
   }
   function opts() {
-    return { reg: { n: +$('n').value, m: +$('m').value, brk: $('brk').value, hold: +$('hold').value, order: $('ord').checked, sk: +$('sk').value, gk: +$('gk').value, vk: +$('vk').value, cool: +$('cool').value },
+    return { reg: { n: +$('n').value, m: +$('m').value, brk: $('brk').value, hold: +$('hold').value, order: $('ord').checked, sk: +$('sk').value, gk: +$('gk').value, vk: +$('vk').value, cool: +$('cool').value, minMin: +$('mn').value },
              cls: { pw: +$('pw').value, pk: +$('pk').value, pv: +$('pv').value, flat: +$('flat').value } };
   }
   var ONE = { downOne: 1, upOne: 1 }, PAN = { panicSell: 1, panicBuy: 1 };
@@ -119,7 +120,7 @@
     $('log').innerHTML = '<b>최근 장세 변화</b>' + x.ev.slice(-14).reverse().map(function (e) {
       var dt = new Date(d.t[e.i] * 1000); return '<div style="color:' + JunoBot.LABELS[e.to].color + '">' + dt.toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' · ' + evText(e) + '</div>'; }).join('');
   }
-  ['ma', 'n', 'm', 'brk', 'hold', 'ord', 'pw', 'pk', 'pv', 'flat', 'sk', 'gk', 'vk', 'cool'].forEach(function (id) { $(id).addEventListener('change', draw); });
+  ['ma', 'n', 'm', 'brk', 'hold', 'ord', 'pw', 'pk', 'pv', 'flat', 'sk', 'gk', 'vk', 'cool', 'mn'].forEach(function (id) { $(id).addEventListener('change', draw); });
   $('more').addEventListener('click', loadMore); $('sym').addEventListener('change', function () { data = null; load(); }); $('reload').addEventListener('click', load);
   load(); setInterval(load, 60000);
 })();
