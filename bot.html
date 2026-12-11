@@ -34,6 +34,7 @@
     <button id="snd">🔔 소리 켜기 (한 번 눌러야 해요)</button>
   </div>
   <div class="row">
+    <span>원웨이는 가파르고 거래량이 있어야: 턱 기울기 <input id="sk" type="number" value="1.5" step="0.25">ATR/12봉 · 입 벌림 <input id="gk" type="number" value="1" step="0.25">ATR · 거래량 평소의 <input id="vk" type="number" value="1.2" step="0.25">배 (0이면 끔) · 해제 후 <input id="cool" type="number" value="12">봉 쉬기</span>
     <span>패닉: 최근 <input id="pw" type="number" value="6">봉에서 <input id="pk" type="number" value="5" step="0.5">ATR 이상 움직임 + 거래량 평소의 <input id="pv" type="number" value="3" step="0.5">배 이상</span>
     <span>횡보 판정: 20·50이평 간격이 <input id="flat" type="number" value="1" step="0.25">ATR 미만</span>
   </div>
@@ -81,7 +82,7 @@
       .then(function () { loading = false; $('more').textContent = '⏪ 과거 더 불러오기 (+3일)'; });
   }
   function opts() {
-    return { reg: { n: +$('n').value, m: +$('m').value, brk: $('brk').value, hold: +$('hold').value, order: $('ord').checked },
+    return { reg: { n: +$('n').value, m: +$('m').value, brk: $('brk').value, hold: +$('hold').value, order: $('ord').checked, sk: +$('sk').value, gk: +$('gk').value, vk: +$('vk').value, cool: +$('cool').value },
              cls: { pw: +$('pw').value, pk: +$('pk').value, pv: +$('pv').value, flat: +$('flat').value } };
   }
   var ONE = { downOne: 1, upOne: 1 }, PAN = { panicSell: 1, panicBuy: 1 };
@@ -114,7 +115,7 @@
     var sec = ok ? Math.round((Date.now() - ok) / 1000) : -1;
     if (sec >= 0) $('beat').textContent = '마지막 갱신 ' + sec + '초 전' + (sec > 180 ? ' ⚠ 오래됨 – 새로고침 해 주세요' : '');
   }, 5000);
-  ['n', 'm', 'brk', 'hold', 'ord', 'pw', 'pk', 'pv', 'flat'].forEach(function (id) { $(id).addEventListener('change', draw); });
+  ['n', 'm', 'brk', 'hold', 'ord', 'pw', 'pk', 'pv', 'flat', 'sk', 'gk', 'vk', 'cool'].forEach(function (id) { $(id).addEventListener('change', draw); });
   $('sym').addEventListener('change', function () { lastSt = null; load(); });
   load(); setInterval(load, 30000);
 })();

@@ -25,16 +25,18 @@
   }
   /* 장세 판별. 봉마다 { s: 'down'|'up'|'none' , ev: 'start'|'end'|null } 를 돌려준다.
      시작: 최근 n봉 중 m봉 이상이 세 선 전부의 아래(위)에서 마감하고, 지금 봉도 그렇다.
+     기울기(sk)·입 벌림(gk)·거래량(vk)은 0이면 끔. 해제 후 cool봉은 새 시작 금지.
      order=true 면 선 순서도 정렬돼야 시작(하락: 입술<이빨<턱, 상승: 반대) — 선이 엉킨 구간의 헛시작을 줄인다.
      해제: 턱(Jaw)을 반대로 뚫으면 끝. brk: 'close'(종가 마감) | 'touch'(꼬리만 닿아도), hold: 연속 몇 봉 */
   function regime(d, A, P) {
-    P = Object.assign({ n: 12, m: 10, brk: 'close', hold: 1, order: true }, P || {});
-    var N = d.c.length, out = [], st = 'none', run = 0, i, k;
+    P = Object.assign({ n: 12, m: 10, brk: 'close', hold: 1, order: true, sk: 1.5, gk: 1, vk: 1.2, cool: 12 }, P || {});
+    var N = d.c.length, out = [], st = 'none', run = 0, i, k, endAt = -1e9;
+    var a = atr(d, 14), vs = sma(d.v, P.n), vl = sma(d.v, 100), SW = 12;
     for (i = 0; i < N; i++) {
       var o = { s: st, ev: null }, jw = A.jaw[i];
       if (jw == null || A.teeth[i] == null || A.lips[i] == null) { out.push(o); continue; }
       if (st === 'none') {
-        if (i >= P.n) {
+        if (i >= P.n && i - endAt > P.cool) {
           var dn = 0, up = 0;
           for (k = i - P.n + 1; k <= i; k++) {
             if (A.jaw[k] == null) continue;
@@ -42,14 +44,20 @@
             if (d.c[k] < lo) dn++; if (d.c[k] > hi) up++;
           }
           var hi0 = Math.max(jw, A.teeth[i], A.lips[i]), lo0 = Math.min(jw, A.teeth[i], A.lips[i]);
+          var steep = 0, wide = 0, vol = 1;   // 기울기·입 벌림·거래량 (0이면 그 조건은 끔)
+          if (a[i] != null && A.jaw[i - SW] != null) { steep = (A.jaw[i - SW] - jw) / a[i]; wide = (A.lips[i] - jw) / a[i]; }
+          else if (P.sk > 0 || P.gk > 0) { steep = NaN; wide = NaN; }
+          if (P.vk > 0) vol = (vs[i] != null && vl[i] > 0) ? vs[i] / vl[i] : NaN;
+          var gOkDn = (P.sk <= 0 || steep >= P.sk) && (P.gk <= 0 || -wide >= P.gk) && (P.vk <= 0 || vol >= P.vk),
+              gOkUp = (P.sk <= 0 || -steep >= P.sk) && (P.gk <= 0 || wide >= P.gk) && (P.vk <= 0 || vol >= P.vk);
           var ordDn = !P.order || (A.lips[i] < A.teeth[i] && A.teeth[i] < jw), ordUp = !P.order || (A.lips[i] > A.teeth[i] && A.teeth[i] > jw);
-          if (dn >= P.m && d.c[i] < lo0 && ordDn) { st = 'down'; o.ev = 'start'; run = 0; }
-          else if (up >= P.m && d.c[i] > hi0 && ordUp) { st = 'up'; o.ev = 'start'; run = 0; }
+          if (dn >= P.m && d.c[i] < lo0 && ordDn && gOkDn) { st = 'down'; o.ev = 'start'; run = 0; }
+          else if (up >= P.m && d.c[i] > hi0 && ordUp && gOkUp) { st = 'up'; o.ev = 'start'; run = 0; }
         }
       } else {
         var x = st === 'down' ? (P.brk === 'touch' ? d.h[i] : d.c[i]) > jw : (P.brk === 'touch' ? d.l[i] : d.c[i]) < jw;
         run = x ? run + 1 : 0;
-        if (run >= P.hold) { st = 'none'; o.ev = 'end'; run = 0; }
+        if (run >= P.hold) { st = 'none'; o.ev = 'end'; run = 0; endAt = i; }
       }
       o.s = st; out.push(o);
     }
