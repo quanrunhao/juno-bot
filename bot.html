@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Juno Bot">
+<title>Juno Bot (아이패드용)</title>
+<style>
+  /* iOS 12 Safari 기준: flex gap·ResizeObserver·?. ?? 같은 새 문법은 쓰지 않는다 */
+  html,body { margin:0; background:#0f141c; color:#e8eaf0; font:15px/1.5 -apple-system,sans-serif; -webkit-text-size-adjust:100%; }
+  .wrap { padding:12px 14px; max-width:760px; margin:0 auto; }
+  h1 { font-size:16px; margin:0 0 10px; } h1 i { color:#5b9dff; font-style:normal; }
+  .card { background:#171b24; border-radius:10px; padding:12px 14px; margin-bottom:10px; border-left:5px solid #8a90a0; }
+  .card.down { border-color:#ef5350; } .card.up { border-color:#26a69a; }
+  .card h2 { margin:0 0 2px; font-size:18px; } .card p { margin:0; color:#8a90a0; }
+  .row { margin-bottom:10px; color:#8a90a0; font-size:13px; }
+  .row span, .row button, .row select, .row input { margin:0 8px 6px 0; display:inline-block; }
+  input,select,button { background:#171b24; color:#e8eaf0; border:1px solid #262b38; border-radius:6px; padding:6px 8px; font-size:14px; }
+  input[type=number] { width:56px; }
+  #log div { padding:3px 0; font-size:14px; color:#8a90a0; } .s{color:#26a69a} .e{color:#5b9dff} .d{color:#ef5350}
+  #beat { font-size:12px; color:#8a90a0; margin:6px 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Juno <i>Bot</i> · 5분봉 장세 감시 (관찰 모드, 주문 없음)</h1>
+  <div id="state" class="card"><h2>불러오는 중…</h2><p></p></div>
+  <div class="row">
+    <span>종목 <select id="sym"><option>BTC-USDT-SWAP</option><option>ETH-USDT-SWAP</option></select></span>
+    <span>최근 <input id="n" type="number" value="12">봉 중 <input id="m" type="number" value="10">봉</span>
+    <span>해제 <select id="brk"><option value="close">종가 마감</option><option value="touch">꼬리 터치</option></select> <input id="hold" type="number" value="1">봉 연속</span>
+    <button id="snd">🔔 소리 켜기 (한 번 눌러야 해요)</button>
+  </div>
+  <div id="beat"></div>
+  <div id="log"></div>
+</div>
+<script src="core.js"></script>
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var data = null, lastSt = null, lastEvT = 0, actx = null, ok = 0, loading = false;
+
+  function beep(n) {   // 장세가 바뀌면 삑. 아이패드는 화면을 한 번 눌러 소리를 켜 둬야 나온다
+    if (!actx) return;
+    for (var k = 0; k < n; k++) (function (k) {
+      var o = actx.createOscillator(), g = actx.createGain(); o.connect(g); g.connect(actx.destination);
+      o.frequency.value = 880; g.gain.value = 0.2; var t = actx.currentTime + k * 0.3; o.start(t); o.stop(t + 0.18);
+    })(k);
+  }
+  $('snd').addEventListener('click', function () {
+    var AC = window.AudioContext || window.webkitAudioContext; if (!AC) { this.textContent = '이 기기는 소리를 못 내요'; return; }
+    actx = actx || new AC(); if (actx.resume) actx.resume(); beep(1); this.textContent = '🔔 소리 켜짐';
+  });
+
+  function get(url) {
+    return new Promise(function (res, rej) {
+      var x = new XMLHttpRequest(); x.open('GET', url); x.timeout = 15000;
+      x.onload = function () { try { res(JSON.parse(x.responseText)); } catch (e) { rej(new Error('응답을 읽지 못했어요')); } };
+      x.onerror = x.ontimeout = function () { rej(new Error('OKX에 연결하지 못했어요')); }; x.send();
+    });
+  }
+  function load() {
+    if (loading) return; loading = true;
+    var inst = $('sym').value, base = 'https://www.okx.com/api/v5/market/', rows = [];
+    function page(path, after) {
+      return get(base + path + '?instId=' + inst + '&bar=5m&limit=300' + (after ? '&after=' + after : '')).then(function (j) {
+        if (j.code !== '0') throw new Error(j.msg || '받기 실패'); rows = rows.concat(j.data); return j.data.length ? j.data[j.data.length - 1][0] : null;
+      });
+    }
+    page('candles').then(function (a) { return page('history-candles', a); }).then(function () {
+      var seen = {}, d = { t: [], o: [], h: [], l: [], c: [], v: [] };
+      rows.filter(function (r) { return r[8] === '1'; }).sort(function (a, b) { return a[0] - b[0]; }).forEach(function (r) {
+        var t = Math.floor(+r[0] / 1000); if (seen[t]) return; seen[t] = 1;
+        d.t.push(t); d.o.push(+r[1]); d.h.push(+r[2]); d.l.push(+r[3]); d.c.push(+r[4]); d.v.push(+r[5]);
+      });
+      data = d; ok = Date.now(); draw();
+    }).catch(function (e) { $('beat').textContent = '⚠ 시세 받기 실패: ' + e.message + ' (다음 주기에 다시 시도)'; })
+      .then(function () { loading = false; });
+  }
+  function fmt(t) { var d = new Date(t * 1000); return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
+  function draw() {
+    var d = data; if (!d || !d.c.length) return;
+    var A = JunoBot.alligator(d), R = JunoBot.regime(d, A, { n: +$('n').value, m: +$('m').value, brk: $('brk').value, hold: +$('hold').value });
+    var i = R.length - 1, last = R[i], jv = A.jaw[i], log = [];
+    R.forEach(function (r, k) {
+      if (!r.ev) return; var down = (r.ev === 'end' ? R[k - 1].s : r.s) === 'down';
+      log.push('<div class="' + (r.ev === 'end' ? 'e' : down ? 'd' : 's') + '">' + fmt(d.t[k]) + ' · ' +
+        (r.ev === 'start' ? (down ? '하락 원웨이 시작' : '상승 원웨이 시작') : '원웨이 해제 (턱 돌파)') + '</div>');
+    });
+    var s = $('state');
+    if (last.s === 'none') { s.className = 'card'; s.innerHTML = '<h2>일반장</h2><p>원웨이 조건이 아니에요. 이평 지지·저항 매매 구간.</p>'; }
+    else if (jv != null) { s.className = 'card ' + last.s; s.innerHTML = '<h2>' + (last.s === 'down' ? '하락 원웨이 · 숏만 (롱 차단)' : '상승 원웨이 · 롱만 (숏 차단)') +
+      '</h2><p>해제선(턱) ' + jv.toFixed(1) + ' · 현재가 ' + d.c[i].toFixed(1) + '</p>'; }
+    $('log').innerHTML = '<b>최근 장세 변화</b>' + log.slice(-10).reverse().join('');
+    var key = last.s; if (lastSt !== null && key !== lastSt && d.t[i] > lastEvT) beep(key === 'none' ? 2 : 3);
+    lastSt = key; lastEvT = d.t[i];
+  }
+  setInterval(function () {   // 살아있음 표시: 이 줄이 멈춰 있으면 페이지가 멈춘 거예요
+    var sec = ok ? Math.round((Date.now() - ok) / 1000) : -1;
+    if (sec >= 0) $('beat').textContent = '마지막 갱신 ' + sec + '초 전' + (sec > 180 ? ' ⚠ 오래됨 – 새로고침 해 주세요' : '');
+  }, 5000);
+  ['n', 'm', 'brk', 'hold'].forEach(function (id) { $(id).addEventListener('change', draw); });
+  $('sym').addEventListener('change', function () { lastSt = null; load(); });
+  load(); setInterval(load, 30000);
+})();
+</script>
+</body>
+</html>
