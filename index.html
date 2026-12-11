@@ -34,6 +34,7 @@
 <div id="state"><h2>불러오는 중…</h2><p></p></div>
 <div id="rules">
   <span>시작: 최근 <input id="n" type="number" value="12"> 봉 중 <input id="m" type="number" value="10"> 봉 이상이 세 선 밖에서 마감</span>
+  <span><label><input id="ord" type="checkbox" checked> 선 순서 정렬 필요 (입술·이빨·턱이 한 방향으로 벌어져야 시작)</label></span>
   <span>해제: 턱(파란선) <select id="brk"><option value="close">종가 마감</option><option value="touch">꼬리 터치</option></select> 돌파 <input id="hold" type="number" value="1"> 봉 연속</span>
 </div>
 <div id="chart"></div>
@@ -72,7 +73,7 @@
   }
   function draw() {
     if (!data) return; var d = data, A = JunoBot.alligator(d);
-    var R = JunoBot.regime(d, A, { n: +$('n').value, m: +$('m').value, brk: $('brk').value, hold: +$('hold').value });
+    var R = JunoBot.regime(d, A, { n: +$('n').value, m: +$('m').value, brk: $('brk').value, hold: +$('hold').value, order: $('ord').checked });
     candle.setData(d.t.map(function (t, i) { return { time: t, open: d.o[i], high: d.h[i], low: d.l[i], close: d.c[i] }; }));
     function ln(s, a) { var o = []; a.forEach(function (v, i) { if (v != null) o.push({ time: d.t[i], value: v }); }); s.setData(o); }
     ln(jaw, A.jaw); ln(teeth, A.teeth); ln(lips, A.lips);
@@ -93,7 +94,7 @@
     $('log').innerHTML = '<b>최근 장세 변화</b>' + log.slice(-12).reverse().map(function (x) {
       var dt = new Date(d.t[x.i] * 1000); return '<div class="' + x.cls + '">' + dt.toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' · ' + x.txt + '</div>'; }).join('');
   }
-  ['n', 'm', 'brk', 'hold'].forEach(function (id) { $(id).addEventListener('change', draw); });
+  ['n', 'm', 'brk', 'hold', 'ord'].forEach(function (id) { $(id).addEventListener('change', draw); });
   $('sym').addEventListener('change', load); $('reload').addEventListener('click', load);
   load(); setInterval(load, 60000);
 })();

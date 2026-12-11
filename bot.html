@@ -29,6 +29,7 @@
   <div class="row">
     <span>종목 <select id="sym"><option>BTC-USDT-SWAP</option><option>ETH-USDT-SWAP</option></select></span>
     <span>최근 <input id="n" type="number" value="12">봉 중 <input id="m" type="number" value="10">봉</span>
+    <span><label><input id="ord" type="checkbox" checked> 선 순서 정렬도 확인</label></span>
     <span>해제 <select id="brk"><option value="close">종가 마감</option><option value="touch">꼬리 터치</option></select> <input id="hold" type="number" value="1">봉 연속</span>
     <button id="snd">🔔 소리 켜기 (한 번 눌러야 해요)</button>
   </div>
@@ -82,7 +83,7 @@
   function fmt(t) { var d = new Date(t * 1000); return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
   function draw() {
     var d = data; if (!d || !d.c.length) return;
-    var A = JunoBot.alligator(d), R = JunoBot.regime(d, A, { n: +$('n').value, m: +$('m').value, brk: $('brk').value, hold: +$('hold').value });
+    var A = JunoBot.alligator(d), R = JunoBot.regime(d, A, { n: +$('n').value, m: +$('m').value, brk: $('brk').value, hold: +$('hold').value, order: $('ord').checked });
     var i = R.length - 1, last = R[i], jv = A.jaw[i], log = [];
     R.forEach(function (r, k) {
       if (!r.ev) return; var down = (r.ev === 'end' ? R[k - 1].s : r.s) === 'down';
@@ -101,7 +102,7 @@
     var sec = ok ? Math.round((Date.now() - ok) / 1000) : -1;
     if (sec >= 0) $('beat').textContent = '마지막 갱신 ' + sec + '초 전' + (sec > 180 ? ' ⚠ 오래됨 – 새로고침 해 주세요' : '');
   }, 5000);
-  ['n', 'm', 'brk', 'hold'].forEach(function (id) { $(id).addEventListener('change', draw); });
+  ['n', 'm', 'brk', 'hold', 'ord'].forEach(function (id) { $(id).addEventListener('change', draw); });
   $('sym').addEventListener('change', function () { lastSt = null; load(); });
   load(); setInterval(load, 30000);
 })();
