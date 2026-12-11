@@ -18,6 +18,15 @@
     for (var i = 0; i < v.length; i++) { s += v[i]; if (i >= p) s -= v[i - p]; if (i >= p - 1) o[i] = s / p; }
     return o;
   }
+  function vwma(c, v, p) {   // 거래량 가중 이동평균
+    var o = new Array(c.length).fill(null), sv = 0, scv = 0;
+    for (var i = 0; i < c.length; i++) {
+      sv += v[i]; scv += c[i] * v[i];
+      if (i >= p) { sv -= v[i - p]; scv -= c[i - p] * v[i - p]; }
+      if (i >= p - 1) o[i] = sv > 0 ? scv / sv : null;
+    }
+    return o;
+  }
   function alligator(d, P) {
     P = Object.assign({ jl: 13, jo: 8, tl: 8, to: 5, ll: 5, lo: 3 }, P || {});
     var m = d.h.map(function (h, i) { return (h + d.l[i]) / 2; });
@@ -104,6 +113,6 @@
     }
     return out;
   }
-  var api = { rma: rma, sma: sma, atr: atr, alligator: alligator, regime: regime, classify: classify, LABELS: LABELS };
+  var api = { rma: rma, sma: sma, vwma: vwma, atr: atr, alligator: alligator, regime: regime, classify: classify, LABELS: LABELS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.JunoBot = api;
 })(typeof window !== 'undefined' ? window : globalThis);
