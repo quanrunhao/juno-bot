@@ -84,6 +84,40 @@
     }
     return out;
   }
+
+  /* ---------- 거래량 가중 밴드: Juno Chart(indicators.js)의 계산을 그대로 옮김 ----------
+     원작: Uptrick "Volume Weighted Bands" (CC BY-SA 4.0, © Uptrick) 의 Pine 스크립트.
+     추세선 = EMA(( VWMA + EMA ) / 2, smooth). 상·하단 = 추세선 ± ATR×mult 이고, 종가가 상단 위로 나가면 상승(1), 하단 아래로 나가면 하락(-1), 그 사이는 직전 상태 유지.
+     여기서는 밴드 선은 그리지 않고 상태(st) 판정에만 쓴다. 결과: { tl: 중앙선, st: 봉별 상태(1/0/-1) } */
+  function emaS(v, p, useRma) {      // Juno Chart의 ema: 처음 p개의 평균으로 시작
+    var n = v.length, o = new Array(n).fill(null), k = 2 / (p + 1), s = 0, prev = 0;
+    for (var i = 0; i < n; i++) {
+      if (i < p) { s += v[i]; if (i === p - 1) { prev = s / p; o[i] = prev; } }
+      else { prev = useRma ? (prev * (p - 1) + v[i]) / p : v[i] * k + prev * (1 - k); o[i] = prev; }
+    }
+    return o;
+  }
+  function onValid(arr, fn) {        // 앞이 비어 있는 배열은 값이 시작되는 곳부터 계산
+    var n = arr.length, s = -1, i;
+    for (i = 0; i < n; i++) if (arr[i] != null) { s = i; break; }
+    var o = new Array(n).fill(null); if (s < 0) return o;
+    var r = fn(arr.slice(s)); for (i = 0; i < r.length; i++) o[s + i] = r[i];
+    return o;
+  }
+  function vwb(d, P) {
+    P = Object.assign({ len: 24, smooth: 14, mult: 1, atrLen: 14 }, P || {});
+    var n = d.c.length, i, vw = vwma(d.c, d.v, P.len), em = emaS(d.c, P.len), raw = new Array(n).fill(null);
+    for (i = 0; i < n; i++) if (vw[i] != null && em[i] != null) raw[i] = (vw[i] + em[i]) / 2;
+    var tl = onValid(raw, function (x) { return emaS(x, P.smooth); });
+    var tr = d.c.map(function (c, k) { return k ? Math.max(d.h[k] - d.l[k], Math.abs(d.h[k] - d.c[k - 1]), Math.abs(d.l[k] - d.c[k - 1])) : d.h[k] - d.l[k]; });
+    var a = emaS(tr, P.atrLen, true), st = new Array(n), cur = 0;
+    for (i = 0; i < n; i++) {
+      if (tl[i] != null && a[i] != null) { var up = tl[i] + a[i] * P.mult, lo = tl[i] - a[i] * P.mult; if (d.c[i] > up) cur = 1; else if (d.c[i] < lo) cur = -1; }
+      st[i] = cur;
+    }
+    return { tl: tl, st: st };
+  }
+
   /* 7단계 장세: panicSell / downOne / down / range / up / upOne / panicBuy
      패닉: 최근 pw봉 동안 종가가 ATR의 pk배 이상 움직이고 그 사이 거래량이 평균(20봉)의 pv배 이상 터짐. 조건이 끝나도 pcool봉은 유지.
      하락장/상승장: 원웨이가 아니고, 20이평과 50이평이 ATR의 flat배 이상 벌어졌고 가격이 50이평 반대편에 있음. 나머지는 횡보. */
@@ -125,6 +159,6 @@
     }
     return out;
   }
-  var api = { rma: rma, sma: sma, vwma: vwma, atr: atr, alligator: alligator, regime: regime, classify: classify, LABELS: LABELS };
+  var api = { rma: rma, sma: sma, vwma: vwma, atr: atr, alligator: alligator, regime: regime, classify: classify, vwb: vwb, LABELS: LABELS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.JunoBot = api;
 })(typeof window !== 'undefined' ? window : globalThis);

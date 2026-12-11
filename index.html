@@ -35,6 +35,7 @@
 </header>
 <div id="state"><h2>불러오는 중…</h2><p></p></div>
 <div id="rules">
+  <span><label><input id="vb" type="checkbox" checked> 거래량 가중 밴드 중앙선(점선)</label> 추세 <input id="vl" type="number" value="24"> 평활 <input id="vs" type="number" value="14"> 폭 <input id="vm" type="number" value="1" step="0.1"></span>
   <span><label><input id="ma" type="checkbox" checked> 이평선 보기</label> <b style="color:#ffeb3b">SMA 20</b> · <b style="color:#ff9800">50</b> · <b style="color:#f44336">200</b> · <b style="color:#fff">VWMA 100</b></span>
   <span>시작: 최근 <input id="n" type="number" value="12"> 봉 중 <input id="m" type="number" value="10"> 봉 이상이 세 선 밖에서 마감</span>
   <span><label><input id="ord" type="checkbox" checked> 선 순서 정렬 필요 (입술·이빨·턱이 한 방향으로 벌어져야 시작)</label></span>
@@ -60,6 +61,7 @@
   var line = function (c) { return chart.addLineSeries({ color: c, lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }); };
   var jaw = line('#2196f3'), teeth = line('#ef5350'), lips = line('#26a69a');
   // 이평선: SMA 20(노랑) → 50(주황) → 200(빨강) 그라데이션, 거래량 가중 이평(VWMA) 100은 흰색
+  var vwbS = chart.addLineSeries({ color: '#5cf0d7', lineWidth: 2, lineStyle: LightweightCharts.LineStyle.Dashed, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
   var ma20 = line('#ffeb3b'), ma50 = line('#ff9800'), ma200 = line('#f44336'), vw100 = line('#ffffff');
   var data = null, loading = false;
   window.addEventListener('resize', function () { chart.resize($('chart').clientWidth, $('chart').clientHeight); });
@@ -107,6 +109,10 @@
     candle.setData(d.t.map(function (t, i) { return { time: t, open: d.o[i], high: d.h[i], low: d.l[i], close: d.c[i] }; }));
     function ln(s, a) { var o = []; a.forEach(function (v, i) { if (v != null) o.push({ time: d.t[i], value: v }); }); s.setData(o); }
     ln(jaw, x.A.jaw); ln(teeth, x.A.teeth); ln(lips, x.A.lips);
+    // 거래량 가중 밴드: 중앙선만 점선으로 (상·하단 선과 캔들 색칠은 없음). 색은 Juno Chart와 같이 상태별: 상승 청록 / 하락 보라 / 미정 회색
+    var vb = JunoBot.vwb(d, { len: +$('vl').value, smooth: +$('vs').value, mult: +$('vm').value }), COL = { '1': '#5cf0d7', '-1': '#b32ac3', '0': 'rgba(128,128,128,0.6)' }, vd = [];
+    if ($('vb').checked) vb.tl.forEach(function (v, i) { if (v != null) vd.push({ time: d.t[i], value: v, color: COL[vb.st[i]] }); });
+    vwbS.setData(vd);
     var on = $('ma').checked;
     [[ma20, JunoBot.sma(d.c, 20)], [ma50, JunoBot.sma(d.c, 50)], [ma200, JunoBot.sma(d.c, 200)], [vw100, JunoBot.vwma(d.c, d.v, 100)]].forEach(function (m) { ln(m[0], on ? m[1] : []); });
     var mk = [];
@@ -120,7 +126,7 @@
     $('log').innerHTML = '<b>최근 장세 변화</b>' + x.ev.slice(-14).reverse().map(function (e) {
       var dt = new Date(d.t[e.i] * 1000); return '<div style="color:' + JunoBot.LABELS[e.to].color + '">' + dt.toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' · ' + evText(e) + '</div>'; }).join('');
   }
-  ['ma', 'n', 'm', 'brk', 'hold', 'ord', 'pw', 'pk', 'pv', 'flat', 'sk', 'gk', 'vk', 'cool', 'mn'].forEach(function (id) { $(id).addEventListener('change', draw); });
+  ['vb', 'vl', 'vs', 'vm', 'ma', 'n', 'm', 'brk', 'hold', 'ord', 'pw', 'pk', 'pv', 'flat', 'sk', 'gk', 'vk', 'cool', 'mn'].forEach(function (id) { $(id).addEventListener('change', draw); });
   $('more').addEventListener('click', loadMore); $('sym').addEventListener('change', function () { data = null; load(); }); $('reload').addEventListener('click', load);
   load(); setInterval(load, 60000);
 })();
