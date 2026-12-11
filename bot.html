@@ -24,9 +24,10 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>Juno <i>Bot</i> · 5분봉 장세 감시 (관찰 모드, 주문 없음)</h1>
+  <h1>Juno <i>Bot</i> · 장세 감시 (관찰 모드, 주문 없음)</h1>
   <div id="state" class="card"><h2>불러오는 중…</h2><p></p></div>
   <div class="row">
+    <span>봉 <select id="bar"><option value="5m">5분봉</option><option value="15m">15분봉</option></select></span>
     <span>종목 <select id="sym"><option>BTC-USDT-SWAP</option><option>ETH-USDT-SWAP</option></select></span>
     <span>최근 <input id="n" type="number" value="12">봉 중 <input id="m" type="number" value="10">봉</span>
     <span><label><input id="ord" type="checkbox" checked> 선 순서 정렬도 확인</label></span>
@@ -39,7 +40,7 @@
     <span>패닉: 최근 <input id="pw" type="number" value="6">봉에서 <input id="pk" type="number" value="5" step="0.5">ATR 이상 움직임 + 거래량 평소의 <input id="pv" type="number" value="3" step="0.5">배 이상</span>
     <span>횡보 판정: 20·50이평 간격이 <input id="flat" type="number" value="1" step="0.25">ATR 미만</span>
   </div>
-  <div class="row"><span id="span"></span> <button id="more">⏪ 과거 더 불러오기 (+3일)</button></div>
+  <div class="row"><span id="span"></span> <button id="more">⏪ 과거 더 불러오기</button></div>
   <div id="beat"></div>
   <div id="log"></div>
 </div>
@@ -63,24 +64,26 @@
     actx = actx || new AC(); if (actx.resume) actx.resume(); beep(1); this.textContent = '🔔 소리 켜짐';
   });
 
+  var pend = false;
   function load() {
-    if (loading) return; loading = true;
-    JunoFeed.latest($('sym').value).then(function () { data = JunoFeed.bars($('sym').value); ok = Date.now(); draw(); setSpan(); })
+    if (loading) { pend = true; return; } loading = true;
+    JunoFeed.latest($('sym').value, $('bar').value).then(function () { data = JunoFeed.bars($('sym').value, $('bar').value); ok = Date.now(); draw(); setSpan(); })
       .catch(function (e) { $('beat').textContent = '⚠ 시세 받기 실패: ' + e.message + ' (다음 주기에 다시 시도)'; })
-      .then(function () { loading = false; });
+      .then(function () { loading = false; if (pend) { pend = false; load(); } });
   }
 
+  function moreLabel() { $('more').textContent = '⏪ 과거 더 불러오기 (+' + (Math.round(900 * ($('bar').value === '15m' ? 15 : 5) / 1440 * 10) / 10) + '일)'; }
   function setSpan() {
-    var d = data, i = JunoFeed.info($('sym').value); if (!d || !d.t.length) return;
+    var d = data, i = JunoFeed.info($('sym').value, $('bar').value); if (!d || !d.t.length) return;
     var a = new Date(d.t[0] * 1000), days = Math.round((d.t[d.t.length - 1] - d.t[0]) / 86400 * 10) / 10;
     $('span').textContent = '불러온 기간 ' + (a.getMonth() + 1) + '/' + a.getDate() + ' ~ 지금 (' + days + '일, ' + d.t.length + '봉)' + (i.done ? ' · 더 이상 과거 없음' : '');
-    $('more').disabled = i.done;
+    $('more').disabled = i.done; moreLabel();
   }
   function loadMore() {
     if (loading) return; loading = true; $('more').textContent = '받는 중…';
-    JunoFeed.more($('sym').value, 3).then(function () { data = JunoFeed.bars($('sym').value); draw(); setSpan(); })
+    JunoFeed.more($('sym').value, $('bar').value, 3).then(function () { data = JunoFeed.bars($('sym').value, $('bar').value); draw(); setSpan(); })
       .catch(function (e) { $('beat').textContent = '⚠ 과거 받기 실패: ' + e.message; })
-      .then(function () { loading = false; $('more').textContent = '⏪ 과거 더 불러오기 (+3일)'; });
+      .then(function () { loading = false; moreLabel(); });
   }
   function opts() {
     return { reg: { n: +$('n').value, m: +$('m').value, brk: $('brk').value, hold: +$('hold').value, order: $('ord').checked, sk: +$('sk').value, gk: +$('gk').value, vk: +$('vk').value, cool: +$('cool').value, minMin: +$('mn').value },
@@ -117,7 +120,8 @@
     if (sec >= 0) $('beat').textContent = '마지막 갱신 ' + sec + '초 전' + (sec > 180 ? ' ⚠ 오래됨 – 새로고침 해 주세요' : '');
   }, 5000);
   ['n', 'm', 'brk', 'hold', 'ord', 'pw', 'pk', 'pv', 'flat', 'sk', 'gk', 'vk', 'cool', 'mn'].forEach(function (id) { $(id).addEventListener('change', draw); });
-  $('sym').addEventListener('change', function () { lastSt = null; load(); });
+  function resetLoad() { lastSt = null; data = null; load(); }
+  $('sym').addEventListener('change', resetLoad); $('bar').addEventListener('change', resetLoad);
   load(); setInterval(load, 30000);
 })();
 </script>
