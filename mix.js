@@ -539,7 +539,8 @@
     var pv = B.swingsAt(d, ZZ, i), e, len, j, P, up, res = [];
     for (e = 0; e <= 1; e++) for (len = 6; len >= 4; len--) {
       var end = pv.length - e; if (end - len < 0) continue;
-      P = pv.slice(end - len, end); up = !P[0].up;        // 첫 점이 저점이면 상승 임펄스
+      P = pv.slice(end - len, end); up = !P[0].up;
+      if (P[len - 1].i - P[0].i > 168 * (3600 / (d.t[1] - d.t[0]))) continue;      // 7일을 넘게 걸친 후보는 버린다(너무 느려서 한 파동으로 보기 어렵다)        // 첫 점이 저점이면 상승 임펄스
       if (!impulseOk(P, up)) continue;
       var pts = P.map(function (q, n) { return { i: q.i, p: q.p, n: n, up: q.up, prov: !!q.prov }; });
       return { up: up, pts: pts, waves: len - 1, prov: !!P[len - 1].prov, late: e === 1 };

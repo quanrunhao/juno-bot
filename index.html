@@ -153,9 +153,13 @@
     ewS.setData(im.pts.map(function (p) { return { time: d.t[p.i], value: p.p }; }));
     var ls = B.impulseLines(d, im, i), extra = '';
     ls.forEach(function (l) {
-      var s = l.kind === '24' ? ewL24 : ewL13, e = l.broken !== null ? l.broken : i;
+      var s = l.kind === '24' ? ewL24 : ewL13, e = l.broken !== null ? l.broken : i, vv = (res.base.vol[i] || 3.4) * d.c[i] / 100, q;
+      function far(x) { return Math.abs(l.p1 + l.slope * (x - l.i1) - d.c[x]) > 0.1 * d.c[x]; }      // 선이 가격에서 너무 멀어지면 그 부분은 그리지 않는다(가격축이 찌그러지는 것을 막음)
+      var st = l.i1; for (q = l.i2; q >= l.i1; q--) { if (far(q)) { st = q + 1; break; } }
+      for (q = l.i2 + 1; q <= e; q++) { if (far(q)) { e = q - 1; break; } }
+      if (st > e) { s.setData([]); return; }
       s.applyOptions({ color: l.broken !== null ? '#6b7385' : col, lineWidth: 1, lineStyle: 2 });
-      s.setData([{ time: d.t[l.i1], value: l.p1 }, { time: d.t[e], value: l.p1 + l.slope * (e - l.i1) }]);
+      s.setData([{ time: d.t[st], value: l.p1 + l.slope * (st - l.i1) }, { time: d.t[e], value: l.p1 + l.slope * (e - l.i1) }]);
       if (l.kind === '24') extra = l.broken !== null ? ' · 2-4선 ' + (im.up ? '이탈' : '돌파') + ' → ' + (im.waves >= 5 ? '5파 종료' : '5파 진행 약화') + ' 후보' : ' · 2-4선 유지 중';
     });
     info.textContent += extra;
@@ -229,7 +233,7 @@
   var curT = null, shownI = -1, lastRes = null, cur = $('cur'), bx = cur.querySelector('.bx');
   function idxAt(t) { var d = data, lo = 0, hi = d.t.length - 1; while (lo < hi) { var m = (lo + hi) >> 1; if (d.t[m] < t) lo = m + 1; else hi = m; } return lo > 0 && Math.abs(d.t[lo - 1] - t) <= Math.abs(d.t[lo] - t) ? lo - 1 : lo; }
   function placeCur() {
-    if (!data || !lastRes || !$('curOn').checked) { cur.style.display = 'none'; return; }
+    if (!data || !lastRes || !$('curOn').checked || lastRes.labels.length !== data.t.length) { cur.style.display = 'none'; return; }      // 데이터와 계산 결과가 아직 안 맞는 순간(과거 불러오는 중)에는 건너뜀
     var i = curT == null ? data.t.length - 1 : idxAt(curT), x = chart.timeScale().timeToCoordinate(data.t[i]), res = lastRes, L = B.LABELS, W = $('chart').clientWidth;
     if (x == null || x < 0 || x > W - 70) { cur.style.display = 'none'; return; }
     cur.style.display = 'block'; cur.style.left = Math.round(x) + 'px';
