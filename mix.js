@@ -30,6 +30,8 @@
     box: { on: true, open: false, lh: 24, bw: 0.5, mg: 0.25, vol: true, vh: 12, vd: 30, vlow: 0.7, h1: 48, h2: 24, h3: 12, s1: 100, s2: 60, s3: 30, br: 30, bo: 20, pd: true, pdh: 504, rc: 60, pdm: 3, bp: 50 },
     // 내 선: 직접 그은 저항선/지지선(items). 종가가 선을 tol배 넘어 벗어나면 돌파/이탈 → 그 방향 점수 brk%↑ 반대 방향 brk%↓(돌파한 뒤 hold시간에 걸쳐 사라짐).
     // 아직 못 넘고 선에 nd배 안으로 붙으면 저항 앞에선 상승 원웨이·패닉바이를, 지지 위에선 하락 원웨이·패닉셀을 near%까지 낮춘다
+    // 롱·숏 추천(표시용, 주문 아님): 장세 비율에 방향값(st: 롱+1 ~ 숏−1)과 진입 의욕(act)을 곱해 합친다. 한쪽 원웨이 비율이 ow 이상이면 반대 방향은 0%(역추세 금지)
+    pos: { on: true, ow: 0.35, gap: 0.5, st: { panicSell: 0, downOne: -1, down: -0.6, range: 0, up: 0.6, upOne: 1, panicBuy: 0 }, act: { panicSell: 0, downOne: 1, down: 0.6, range: 0.25, up: 0.6, upOne: 1, panicBuy: 0 } },
     lines: { on: true, items: [], brk: 30, near: 15, nd: 0.5, tol: 0.15, hold: 72 },
     common: { smooth: 3, stick: 0.1, asym: true, smUp: 6, smDn: 2, stUp: 0.2, stDn: 0.05, wh: 6, wr: 8, vw: 30, vfix: 0, mx: 50 }
   };
@@ -112,6 +114,29 @@
     }
     return o;
   }
+  // ---- 롱·숏 추천: 지금 장세 비율(내 선·200선·밴드·박스 등이 이미 반영된 것)로 어느 쪽을 얼마나 적극적으로 볼지 계산한다. 표시용이며 주문은 하지 않는다
+  B.position = function (res, i) {
+    var P = res.cfg.pos, W = res.W, rows = KEYS.filter(function (k) { return res.cfg[k].on; }).sort(function (a, b) { return W[b][i] - W[a][i]; }), s = 0, act = 0, k, why = [], long, short, lock = 0;
+    for (k = 0; k < KEYS.length; k++) { s += W[KEYS[k]][i] * P.st[KEYS[k]]; act += W[KEYS[k]][i] * P.act[KEYS[k]]; }
+    var gp = rows.length > 1 ? W[rows[0]][i] - W[rows[1]][i] : 1, conf = 1 - P.gap * (1 - Math.min(1, gp / 0.3));   // 1·2등 차이가 작으면 확신 낮음
+    long = Math.round(50 + 50 * s);
+    if (W.downOne[i] >= P.ow && res.cfg.downOne.on) { lock = -1; long = 0; why.push('하락 원웨이 ' + Math.round(W.downOne[i] * 100) + '% → 롱 금지'); }
+    else if (W.upOne[i] >= P.ow && res.cfg.upOne.on) { lock = 1; long = 100; why.push('상승 원웨이 ' + Math.round(W.upOne[i] * 100) + '% → 숏 금지'); }
+    short = 100 - long;
+    var str = Math.round(Math.max(0, Math.min(1, act * conf)) * 100), top = rows[0] ? B.LABELS[rows[0]].name + ' ' + Math.round(W[rows[0]][i] * 100) + '%' : '';
+    if (rows[0] === 'panicSell' || rows[0] === 'panicBuy') why.push('급락·급등 직후라 쫓아 들어가지 않는 구간');
+    if (!why.length && top) why.push('대표 장세 ' + top);
+    var verdict = str < 20 ? '관망' : long >= 65 ? '롱 위주' : long <= 35 ? '숏 위주' : '방향 불분명 (작게)';
+    return { long: long, short: short, strength: str, verdict: verdict, why: why, lock: lock, conf: conf };
+  };
+  // 롱·숏 추천 막대(HTML). 화면 두 곳(index, bot)에서 같이 쓴다
+  B.positionHTML = function (res, i) {
+    if (!res.cfg.pos.on) return '';
+    var p = B.position(res, i), col = p.verdict === '롱 위주' ? '#26a69a' : p.verdict === '숏 위주' ? '#ef5350' : '#9aa3b8';
+    return '<div style="margin:8px 0 2px;clear:both"><div style="display:flex;justify-content:space-between;font-size:12px;color:#8a90a0"><span>롱 ' + p.long + '%</span><b style="color:' + col + ';font-size:14px">컴퓨터 추천: ' + p.verdict + ' · 진입 의욕 ' + p.strength + '%</b><span>숏 ' + p.short + '%</span></div>' +
+      '<div style="display:flex;height:10px;border-radius:5px;overflow:hidden;background:#2a2f3c;margin-top:3px"><i style="width:' + p.long + '%;background:#26a69a"></i><i style="width:' + p.short + '%;background:#ef5350"></i></div>' +
+      '<div style="font-size:12px;color:#8a90a0;margin-top:3px">' + p.why.join(' · ') + ' <span style="opacity:.7">(참고용 · 주문 아님)</span></div></div>';
+  };
   // ---- 내 선: items[{k:'res'|'sup', t1,p1,t2,p2, on}] (시간·가격으로 저장, 봉 종류와 무관). 선은 t2 이후 봉부터 평가한다
   function lineCalc(d, L, base) {
     var N = d.c.length, items = (L.items || []).filter(function (x) { return x.on !== false && x.t2 > x.t1; }), mu = new Array(N), txt = new Array(N), bph = N > 1 ? 3600 / (d.t[1] - d.t[0]) : 12, st = [], i, q, k, m;
