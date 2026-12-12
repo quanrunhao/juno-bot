@@ -10,6 +10,10 @@ var R2 = {
   levels: ['20선', '50선', 'VWMA100'], entryLevels: ['20선', '50선', 'VWMA100'], pvh: 3, pvmax: 72,
   touch: 0.15, from: 6, stopPad: 0.3, tgtH: 48, maxH: 120, minRR: 1.2,
   grade: true, resetAfterLoss: true, regimeExit: true,
+  conf: 1,             // 장세가 반대로 나온 봉이 연속 conf개면 청산
+  be: 0, trail: null,  // be: 최대이익이 이 % 넘으면 손절을 본전으로 / trail: [시작%, 돌려줄 비율]
+  keepWin: 0,          // 최대이익이 이 % 넘은 거래는 장세 반대로 자르지 않음(손절·목표·추적으로만)
+
   allow: { down: -1, downOne: -1, up: 1, upOne: 1 }
 };
 function run2(d, inst, R) {
@@ -26,7 +30,7 @@ function run2(d, inst, R) {
   function lvl(nm) { if (ext[nm]) return ext[nm]; for (var k = 0; k < mas.length; k++) if (mas[k].name === nm) return mas[k].arr; return null; }
   function fill(px, m) { var not = m * lev; pos.cost += not * R.fee / 2; var tot = pos.not + not; pos.avg = (pos.avg * pos.not + px * not) / tot; pos.not = tot; pos.m += m; }
   function close(i, px, why) {
-    var g = pos.side * (px / pos.avg - 1) * pos.not - pos.cost - pos.not * R.fee / 2; pnl += g; trades.push({ g: g, m: pos.m, nAdd: pos.n - 1, why: why, side: pos.side, i0: pos.i0, i1: i, base: pos.b });
+    var g = pos.side * (px / pos.avg - 1) * pos.not - pos.cost - pos.not * R.fee / 2; pnl += g; trades.push({ mfe: pos.mfe, g: g, m: pos.m, nAdd: pos.n - 1, why: why, side: pos.side, i0: pos.i0, i1: i, base: pos.b });
     lastLoss = g < 0; if (g < 0) { loss++; if (loss >= 2) { restUntil = i + 24 * bph; loss = 0; } } else loss = 0; pos = null; if (pnl > peak) peak = pnl; dd = Math.max(dd, peak - pnl);
   }
   function nextStop(i, side, from) {   // 다음 믿을 만한 선(from 너머 가장 가까운 이평선) 너머 stopPad×변동폭, 없으면 null
@@ -41,6 +45,9 @@ function run2(d, inst, R) {
   for (var i = Math.round(200 * bph) + 10; i < N - 1; i++) {
     var v = res.base.vol[i] / 100, lab = res.labels[i];
     if (pos) {
+      pos.mfe = Math.max(pos.mfe, pos.side * ((pos.side > 0 ? d.h[i] : d.l[i]) / pos.avg - 1) * lev * 100);   // 최대 평가이익(증거금 %)
+      if (R.be && pos.mfe >= R.be) pos.stop = pos.side > 0 ? Math.max(pos.stop, pos.avg * 1.0008) : Math.min(pos.stop, pos.avg * 0.9992);   // 본전 이동
+      if (R.trail && pos.mfe >= R.trail[0]) { var tp = pos.avg * (1 + pos.side * pos.mfe * (1 - R.trail[1]) / 100 / lev); pos.stop = pos.side > 0 ? Math.max(pos.stop, tp) : Math.min(pos.stop, tp); }   // 최대 이익의 일부만 돌려주는 추적 손절
       if (pos.side > 0 ? d.l[i] <= pos.stop : d.h[i] >= pos.stop) { close(i, pos.stop, '손절'); continue; }
       if (pos.n <= R.adds.length) {                         // 추가 매수: 숏=위의 다음 이평선, 롱=아래의 다음 이평선 또는 패닉셀
         var trig = null;
@@ -49,7 +56,8 @@ function run2(d, inst, R) {
         if (trig !== null) { var m = Math.min(pos.b * R.adds[pos.n - 1], R.cap - pos.m); if (m > 0) { fill(trig, m); pos.n++; pos.lastP = trig; setStop(i); if (pos.side < 0 ? d.h[i] >= pos.stop : d.l[i] <= pos.stop) { close(i, pos.stop, '손절'); continue; } } else pos.n = R.adds.length + 1; }
       }
       if (pos.side > 0 ? d.h[i] >= pos.tgt : d.l[i] <= pos.tgt) { close(i, pos.tgt, '목표'); continue; }
-      if (R.regimeExit && R.allow[lab] !== undefined && R.allow[lab] === -pos.side) { close(i, d.c[i], '장세반대'); continue; }
+      pos.opp = R.allow[lab] !== undefined && R.allow[lab] === -pos.side ? pos.opp + 1 : 0;
+      if (R.regimeExit && pos.opp >= R.conf && !(R.keepWin && pos.mfe >= R.keepWin)) { close(i, d.c[i], '장세반대'); continue; }
       if ((i - pos.i0) / bph >= R.maxH) { close(i, d.c[i], '시간'); continue; }
       continue;
     }
@@ -72,7 +80,7 @@ function run2(d, inst, R) {
       g = (conf ? 1 : 0) + (rr >= 3 ? 1 : 0) + (res.W[lab][i] >= 0.5 ? 1 : 0);
     }
     var b = lastLoss && R.resetAfterLoss ? R.base : (g >= 3 ? R.base * 4 : g >= 2 ? R.base * 2 : R.base);
-    pos = { side: side, avg: e, not: 0, m: 0, n: 1, b: b, lastP: e, cost: 0, tgt: tgt, i0: i + 1 }; fill(e, b); setStop(i);
+    pos = { side: side, avg: e, not: 0, m: 0, n: 1, b: b, lastP: e, cost: 0, tgt: tgt, i0: i + 1, mfe: 0, opp: 0 }; fill(e, b); setStop(i);
   }
   var n = trades.length, w = trades.filter(function (t) { return t.g > 0; }).length, ad = trades.filter(function (t) { return t.nAdd > 0; }).length;
   return { n: n, win: n ? w / n : 0, pnl: pnl, dd: dd, adds: ad, avgM: n ? trades.reduce(function (a, t) { return a + t.m; }, 0) / n : 0, trades: trades };
