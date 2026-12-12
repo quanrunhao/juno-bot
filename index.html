@@ -137,7 +137,13 @@
     ln.items.forEach(function (it) {
       if (it.on === false) return;
       var s = chart.addLineSeries({ color: it.k === 'res' ? '#ff9100' : '#00e5ff', lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }), e = last, pe = it.p1 + (it.p2 - it.p1) * (e - it.t1) / (it.t2 - it.t1);
-      s.setData([{ time: Math.max(it.t1, d.t[0]), value: it.p1 + (it.p2 - it.p1) * (Math.max(it.t1, d.t[0]) - it.t1) / (it.t2 - it.t1) }, { time: e, value: pe }]); lnSeries.push(s);
+      // 선이 가격에서 10% 넘게 멀어지는 곳부터는 그리지 않는다(가격축이 찌그러지는 것을 막음). 점수 계산은 그대로
+      var t0 = Math.max(it.t1, d.t[0]), v0 = it.p1 + (it.p2 - it.p1) * (t0 - it.t1) / (it.t2 - it.t1), q, k0 = idxAt(t0), k1 = d.t.length - 1;
+      function lv(k) { return it.p1 + (it.p2 - it.p1) * (d.t[k] - it.t1) / (it.t2 - it.t1); }
+      function far(k) { return Math.abs(lv(k) - d.c[k]) > 0.1 * d.c[k]; }
+      for (q = k0; q <= k1 && far(q); q++); if (q > k1) return;
+      var qs = q; for (q = qs; q <= k1 && !far(q); q++); var qe = q - 1;
+      s.setData(qs === k0 ? [{ time: t0, value: v0 }, { time: d.t[qe], value: lv(qe) }] : [{ time: d.t[qs], value: lv(qs) }, { time: d.t[qe], value: lv(qe) }]); lnSeries.push(s);
     });
     $('lnList').innerHTML = ln.items.map(function (it, k) {
       var pe = it.p1 + (it.p2 - it.p1) * (last - it.t1) / (it.t2 - it.t1);
