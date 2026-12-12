@@ -50,6 +50,7 @@
       <span><label><input id="boxOn" type="checkbox" checked> 횡보 박스 선</label></span>
       <span id="myLn"><b>내 선</b> <span style="color:#8a90a0;font-size:12px">(가격이 위면 지지, 아래면 저항으로 봐요)</span> <button id="lnDraw" type="button">선 긋기</button> <button id="lnClear" type="button">모두 지우기</button>
         돌파 영향 <input id="lnBrk" type="number" value="30" style="width:48px">% · 리테스트 영향 <input id="lnRt" type="number" value="15" style="width:48px">% · 근접 영향 <input id="lnNear" type="number" value="15" style="width:48px">% · 유지 <input id="lnHold" type="number" value="72" style="width:52px">시간
+        <br><label><input id="maOn" type="checkbox" checked> 이평선(20·50·200) 안착·리테스트</label> 돌파 영향 <input id="maBrk" type="number" value="8" style="width:48px">% · 리테스트 영향 <input id="maRt" type="number" value="8" style="width:48px">%
         <span id="lnMsg" style="color:#5b9dff"></span><span id="lnList" style="display:block;color:#8a90a0;font-size:12px"></span></span>
       <span><label><input id="strip" type="checkbox" checked> 하단: 장세 비율 띠</label></span>
       <span><label><input id="ma" type="checkbox" checked> 이평선 보기</label> <b style="color:#ffeb3b">SMA 20</b> · <b style="color:#ff9800">50</b> · <b style="color:#f44336">200</b> · <b style="color:#fff">VWMA 100</b></span>
@@ -118,17 +119,17 @@
 
   // 상태 카드·원 그래프·오른쪽 칸을 봉 i 시점 값으로 채운다 (세로선을 옮기면 그 시점, 아니면 최신)
   // ---- 내 선: 차트에서 두 점을 눌러 직접 긋는다(저항선/지지선). 시간·가격으로 저장하고 종목별로 기억한다. 점수에도 반영된다(mix.js lineCalc)
-  var LNKEY = 'junobot.lines.v1.', ln = { sym: null, items: [], brk: 30, near: 15, rt: 15, hold: 72 }, lnSeries = [], lnPend = null, lnMode = false;
+  var LNKEY = 'junobot.lines.v1.', ln = { sym: null, items: [], brk: 30, near: 15, rt: 15, hold: 72, maOn: true, maBrk: 8, maRt: 8 }, lnSeries = [], lnPend = null, lnMode = false;
   function lnLoad() {
     var sym = $('sym').value; if (ln.sym === sym) return;
-    ln = { sym: sym, items: [], brk: 30, near: 15, rt: 15, hold: 72 };
-    try { var o = JSON.parse(localStorage.getItem(LNKEY + sym) || 'null'); if (o) { ln.items = o.items || []; ln.brk = o.brk != null ? o.brk : 30; ln.near = o.near != null ? o.near : 15; ln.rt = o.rt != null ? o.rt : 15; ln.hold = o.hold != null ? o.hold : 72; } } catch (e) {}
-    $('lnBrk').value = ln.brk; $('lnRt').value = ln.rt; $('lnNear').value = ln.near; $('lnHold').value = ln.hold;
+    ln = { sym: sym, items: [], brk: 30, near: 15, rt: 15, hold: 72, maOn: true, maBrk: 8, maRt: 8 };
+    try { var o = JSON.parse(localStorage.getItem(LNKEY + sym) || 'null'); if (o) { ln.items = o.items || []; ln.brk = o.brk != null ? o.brk : 30; ln.near = o.near != null ? o.near : 15; ln.rt = o.rt != null ? o.rt : 15; ln.maOn = o.maOn !== false; ln.maBrk = o.maBrk != null ? o.maBrk : 8; ln.maRt = o.maRt != null ? o.maRt : 8; ln.hold = o.hold != null ? o.hold : 72; } } catch (e) {}
+    $('lnBrk').value = ln.brk; $('lnRt').value = ln.rt; $('maOn').checked = ln.maOn; $('maBrk').value = ln.maBrk; $('maRt').value = ln.maRt; $('lnNear').value = ln.near; $('lnHold').value = ln.hold;
   }
-  function lnSave() { try { localStorage.setItem(LNKEY + ln.sym, JSON.stringify({ items: ln.items, brk: ln.brk, near: ln.near, rt: ln.rt, hold: ln.hold })); } catch (e) {} }
+  function lnSave() { try { localStorage.setItem(LNKEY + ln.sym, JSON.stringify({ items: ln.items, brk: ln.brk, near: ln.near, rt: ln.rt, hold: ln.hold, maOn: ln.maOn, maBrk: ln.maBrk, maRt: ln.maRt })); } catch (e) {} }
   function cfgWithLines() {
     lnLoad(); var c = JunoCards.cfg(); c.lines = c.lines || {};
-    c.lines.items = ln.items; c.lines.brk = ln.brk; c.lines.near = ln.near; c.lines.rt = ln.rt; c.lines.hold = ln.hold; c.lines.on = true; return c;
+    c.lines.items = ln.items; c.lines.brk = ln.brk; c.lines.near = ln.near; c.lines.rt = ln.rt; c.ma = c.ma || {}; c.ma.on = ln.maOn; c.ma.brk = ln.maBrk; c.ma.rt = ln.maRt; c.lines.hold = ln.hold; c.lines.on = true; return c;
   }
   function lnRender() {
     var d = data; lnSeries.forEach(function (s) { chart.removeSeries(s); }); lnSeries = [];
@@ -268,7 +269,7 @@
   JunoCards.init($('cardsHost'), draw, $('sym').value);
   $('lnDraw').addEventListener('click', function () { lnMode = !lnMode; lnPend = null; $('lnDraw').textContent = lnMode ? '취소' : '선 긋기'; $('lnMsg').textContent = lnMode ? '차트에서 첫 번째 점을 눌러 주세요' : ''; });
   $('lnClear').addEventListener('click', function () { if (ln.items.length && confirm('이 종목의 내 선을 모두 지울까요?')) { ln.items = []; lnSave(); draw(); } });
-  ['lnBrk', 'lnRt', 'lnNear', 'lnHold'].forEach(function (id) { $(id).addEventListener('change', function () { ln.brk = +$('lnBrk').value || 0; ln.rt = +$('lnRt').value || 0; ln.near = +$('lnNear').value || 0; ln.hold = +$('lnHold').value || 72; lnSave(); draw(); }); });
+  ['lnBrk', 'lnRt', 'lnNear', 'lnHold', 'maOn', 'maBrk', 'maRt'].forEach(function (id) { $(id).addEventListener('change', function () { ln.maOn = $('maOn').checked; ln.maBrk = +$('maBrk').value || 0; ln.maRt = +$('maRt').value || 0; ln.brk = +$('lnBrk').value || 0; ln.rt = +$('lnRt').value || 0; ln.near = +$('lnNear').value || 0; ln.hold = +$('lnHold').value || 72; lnSave(); draw(); }); });
   $('lnList').addEventListener('click', function (e) { var t = e.target; if (t.className === 'lnDel') { e.preventDefault(); ln.items.splice(+t.getAttribute('data-k'), 1); lnSave(); draw(); } });
   $('lnList').addEventListener('change', function (e) { var t = e.target; if (t.className === 'lnOn') { ln.items[+t.getAttribute('data-k')].on = t.checked; lnSave(); draw(); } });
   ['vol', 'rsi', 'rsip', 'boxOn', 'strip', 'vb', 'vl', 'vs', 'vm', 'ma'].forEach(function (id) { $(id).addEventListener('change', draw); });
