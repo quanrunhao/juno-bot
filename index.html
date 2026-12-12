@@ -48,6 +48,8 @@
       <span><label><input id="rsi" type="checkbox" checked> 하단: RSI</label> 기간 <input id="rsip" type="number" value="14" style="width:52px"></span>
       <span><label><input id="curOn" type="checkbox" checked> 세로선(그때의 장세 비율)</label></span>
       <span><label><input id="boxOn" type="checkbox" checked> 횡보 박스 선</label></span>
+      <span><label><input id="trOn" type="checkbox" checked> 자동 추세선</label> 스윙 <input id="trLh" type="number" value="4" min="1" style="width:46px">시간</span>
+      <span id="trInfo" style="display:block;width:100%;color:#8a90a0;font-size:12px"></span>
       <span><label><input id="strip" type="checkbox" checked> 하단: 장세 비율 띠</label></span>
       <span><label><input id="ma" type="checkbox" checked> 이평선 보기</label> <b style="color:#ffeb3b">SMA 20</b> · <b style="color:#ff9800">50</b> · <b style="color:#f44336">200</b> · <b style="color:#fff">VWMA 100</b></span>
       <span><label><input id="vb" type="checkbox" checked> 거래량 가중 밴드 중앙선(점선)</label> 추세 <input id="vl" type="number" value="24"> 평활 <input id="vs" type="number" value="14"> 폭 <input id="vm" type="number" value="1" step="0.1"></span>
@@ -84,6 +86,8 @@
     autoscaleInfoProvider: function () { return { priceRange: { minValue: 0, maxValue: 100 } }; } });
   [30, 70].forEach(function (v) { rsiS.createPriceLine({ price: v, color: 'rgba(138,144,160,0.5)', lineWidth: 1, lineStyle: 2, axisLabelVisible: false }); });
   chart.priceScale('rsi').applyOptions({ visible: false });
+  function trSeries() { return chart.addLineSeries({ lineWidth: 2, lineStyle: 0, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }); }
+  var trRes = trSeries(), trSup = trSeries(), trPV = null, trKey = '';
   var boxHi = chart.addLineSeries({ color: '#9aa3b8', lineWidth: 1, lineStyle: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }), boxLo = chart.addLineSeries({ color: '#9aa3b8', lineWidth: 1, lineStyle: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
   var jaw = line('#2196f3'), teeth = line('#ef5350'), lips = line('#26a69a');
   var vwbS = chart.addLineSeries({ color: '#5cf0d7', lineWidth: 2, lineStyle: LightweightCharts.LineStyle.Dashed, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
@@ -114,7 +118,25 @@
   function fmt(t) { var d = new Date(t * 1000); return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
 
   // 상태 카드·원 그래프·오른쪽 칸을 봉 i 시점 값으로 채운다 (세로선을 옮기면 그 시점, 아니면 최신)
+  // 자동 추세선: 세로선 시점까지 확정된 스윙 고점/저점으로 긋고, 오른쪽 끝(최신 봉)까지 이어 그린다. 깨진 선은 깨진 곳까지만 회색으로
+  function drawTrend(res, i) {
+    var d = data, info = $('trInfo');
+    if (!$('trOn').checked || !d || d.c.length < 60) { trRes.setData([]); trSup.setData([]); info.textContent = ''; return; }
+    var T = B.trendDefaults(); T.lh = Math.max(1, +$('trLh').value || 4);
+    var key = d.t.length + ':' + d.t[0] + ':' + T.lh; if (trPV === null || trKey !== key) { trPV = B.trendPivots(d, T); trKey = key; }
+    var x = B.trendAt(d, trPV, res.base, i, T), last = d.t.length - 1, txt = [];
+    [[x.res, trRes, '#ff7043'], [x.sup, trSup, '#26c6da']].forEach(function (a) {
+      var ln = a[0], s = a[1];
+      if (!ln) { s.setData([]); return; }
+      var e = ln.broken !== null ? ln.broken : last, col = ln.broken !== null ? '#6b7385' : a[2];
+      s.applyOptions({ color: col, lineWidth: ln.touches >= 3 ? 3 : 2, lineStyle: ln.broken !== null ? 2 : 0 });
+      s.setData([{ time: d.t[ln.i1], value: ln.p1 }, { time: d.t[e], value: ln.p1 + ln.slope * (e - ln.i1) }]);
+      txt.push(B.trendText(ln));
+    });
+    info.textContent = txt.join('  /  ');
+  }
   function showAt(res, i) {
+    drawTrend(res, i);
     var L = B.LABELS, k0 = res.labels[i], top = B.KEYS.filter(function (k) { return res.cfg[k].on; }).sort(function (a, b) { return res.W[b][i] - res.W[a][i]; }).slice(0, 3);
     var s = $('state'); s.style.borderLeftColor = L[k0].color;
     var mx = B.mixAt(res, i), hd = mx || L[k0];
@@ -220,7 +242,7 @@
     sync();
   })();
   JunoCards.init($('cardsHost'), draw, $('sym').value);
-  ['vol', 'rsi', 'rsip', 'boxOn', 'strip', 'vb', 'vl', 'vs', 'vm', 'ma'].forEach(function (id) { $(id).addEventListener('change', draw); });
+  ['vol', 'rsi', 'rsip', 'boxOn', 'trOn', 'trLh', 'strip', 'vb', 'vl', 'vs', 'vm', 'ma'].forEach(function (id) { $(id).addEventListener('change', draw); });
   $('more').addEventListener('click', loadMore); $('reload').addEventListener('click', load);
   $('sym').addEventListener('change', function () { JunoCards.setSymbol($('sym').value); data = null; load(); }); $('bar').addEventListener('change', function () { data = null; load(); });
   load(); setInterval(load, 60000);

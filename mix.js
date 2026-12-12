@@ -357,7 +357,7 @@
   function watch(res, i) {
     var c = res.cfg.common, nb = Math.max(1, Math.round(c.wh * (res.bph || 12))), j = Math.max(0, i - nb), cur = res.labels[i], out = [], L = B.LABELS, rise = c.wr / 100;
     var bxa = boxAt(res, i);
-    if (bxa.on && bxa.act && bxa.tier > 0) out.push({ key: 'range', d: 9, t: (bxa.post < 0 ? '⚠ 큰 하락 뒤 ' + (Math.round(bxa.hours * 10) / 10) + '시간째 횡보 (간보기) · 박스 하단 이탈 시 재하락 주의' : bxa.post > 0 ? '큰 상승 뒤 ' + (Math.round(bxa.hours * 10) / 10) + '시간째 횡보 (간보기) · 박스 상단 이탈 시 되돌림 주의' : '같은 가격대 ' + (Math.round(bxa.hours * 10) / 10) + '시간째 (' + Math.round(bxa.lo) + ' ~ ' + Math.round(bxa.hi) + ') · ' + bxa.tier + '티어') });
+    if (bxa.on && bxa.act && bxa.tier > 0) out.push({ key: 'range', d: 9, t: (bxa.post < 0 ? '큰 하락 뒤 ' + (Math.round(bxa.hours * 10) / 10) + '시간째 횡보 (간보기) · 박스 하단 이탈 시 재하락 주의' : bxa.post > 0 ? '큰 상승 뒤 ' + (Math.round(bxa.hours * 10) / 10) + '시간째 횡보 (간보기) · 박스 상단 이탈 시 되돌림 주의' : '같은 가격대 ' + (Math.round(bxa.hours * 10) / 10) + '시간째 (' + Math.round(bxa.lo) + ' ~ ' + Math.round(bxa.hi) + ') · ' + bxa.tier + '티어') });
     else if (bxa.on && bxa.exit) out.push({ key: 'range', d: 9, t: '박스 ' + (bxa.exit > 0 ? '상단 위로 이탈했어요 · 상승 쪽 주의' : '하단 아래로 이탈했어요 · 하락 쪽 주의') });
     if (c.wh <= 0 || i - j < 1) return out;
     function pc(x) { return Math.round(x * 100); }
@@ -450,5 +450,50 @@
     return o;
   }
   B.DEFAULTS = DEFAULTS; B.defaults = defaults; B.merge = merge; B.analyse = analyse; B.explain = explain; B.durAt = durAt; B.watch = watch; B.vwbAt = vwbAt; B.boxAt = boxAt; B.mixAt = mixAt; B.impact = impact; B.vrbAt = vrbAt;
+  // ---- 자동 추세선: 스윙 고점/저점(좌우 lh시간 중 최고/최저)을 찾아, 시점 i까지 확정된 것만으로 선을 긋는다
+  // 하락 추세선(저항) = 고점이 낮아지는 최근 두 고점을 이은 선, 상승 추세선(지지) = 저점이 높아지는 최근 두 저점을 이은 선
+  B.trendDefaults = function () { return { lh: 4, maxh: 168, minh: 8, mind: 0.3, tol: 0.15, maxPiv: 12 }; };
+  B.trendPivots = function (d, T) {
+    var N = d.c.length, bph = N > 1 ? 3600 / (d.t[1] - d.t[0]) : 12, L = Math.max(2, Math.round(T.lh * bph)), hi = [], lo = [], i, k;
+    for (i = L; i < N - L; i++) {
+      var mh = true, ml = true;
+      for (k = i - L; k <= i + L && (mh || ml); k++) { if (k === i) continue; if (d.h[k] > d.h[i]) mh = false; if (d.l[k] < d.l[i]) ml = false; }
+      if (mh) hi.push({ i: i, c: i + L, p: d.h[i] });      // c = 확정되는 봉(오른쪽 L봉이 지난 뒤)
+      if (ml) lo.push({ i: i, c: i + L, p: d.l[i] });
+    }
+    return { hi: hi, lo: lo, L: L, bph: bph };
+  };
+  // 시점 i에서 보이는 추세선 {res, sup}. 각 선: i1,p1,i2,p2,slope(봉당),터치,broken(깨진 봉 또는 null),now(현재 선값),dist(현재가와 선의 차이, 변동폭 배수)
+  B.trendAt = function (d, PV, base, i, T) {
+    function pick(list, sup) {
+      var ps = [], k, a, b, j, best = null, v, fallback = null;
+      for (k = 0; k < list.length; k++) if (list[k].c <= i && list[k].i >= i - T.maxh * PV.bph) ps.push(list[k]);
+      if (ps.length > T.maxPiv) ps = ps.slice(ps.length - T.maxPiv);
+      v = (base.vol[i] != null ? base.vol[i] : 3.4) * d.c[i] / 100;
+      for (b = ps.length - 1; b >= 1 && !best; b--) for (a = b - 1; a >= 0; a--) {
+        var P1 = ps[a], P2 = ps[b];
+        if ((P2.i - P1.i) < T.minh * PV.bph) continue;
+        if (sup ? P2.p - P1.p < T.mind * v : P1.p - P2.p < T.mind * v) continue;      // 저점이 오르고/고점이 내려야 한다
+        var sl = (P2.p - P1.p) / (P2.i - P1.i), brk = null, x, ln;
+        for (x = P2.i + 1; x <= i; x++) { ln = P2.p + sl * (x - P2.i); if (sup ? d.c[x] < ln - T.tol * v : d.c[x] > ln + T.tol * v) { brk = x; break; } }
+        var tc = 2, y, m;
+        for (m = 0; m < ps.length; m++) { y = ps[m]; if (y === P1 || y === P2 || y.i < P1.i) continue; ln = P1.p + sl * (y.i - P1.i); if (Math.abs(y.p - ln) <= T.tol * v) tc++; }
+        var o = { sup: sup, i1: P1.i, p1: P1.p, i2: P2.i, p2: P2.p, slope: sl, touches: tc, broken: brk, now: P2.p + sl * (i - P2.i), v: v };
+        o.dist = (d.c[i] - o.now) / v;
+        if (brk === null) { best = o; break; }
+        if (!fallback) fallback = o;
+      }
+      return best || fallback;
+    }
+    return { res: pick(PV.hi, false), sup: pick(PV.lo, true) };
+  };
+  // 안내 문구
+  B.trendText = function (ln) {
+    if (!ln) return '';
+    var nm = ln.sup ? '상승 추세선' : '하락 추세선', st;
+    if (ln.broken !== null) st = ln.sup ? '이탈됨' : '돌파됨'; else st = ln.sup ? '위에서 지지 중' : '아래에서 저항 중';
+    return nm + ' · 터치 ' + ln.touches + '번 · ' + st + ' (선과 ' + (Math.abs(ln.dist)).toFixed(1) + '배 떨어짐)';
+  };
+
   if (typeof module !== 'undefined' && module.exports) module.exports = B;
 })(typeof window !== 'undefined' ? window : globalThis);
