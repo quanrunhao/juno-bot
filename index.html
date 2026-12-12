@@ -47,6 +47,7 @@
       <span><label><input id="vol" type="checkbox" checked> 하단: 거래량</label></span>
       <span><label><input id="rsi" type="checkbox" checked> 하단: RSI</label> 기간 <input id="rsip" type="number" value="14" style="width:52px"></span>
       <span><label><input id="curOn" type="checkbox" checked> 세로선(그때의 장세 비율)</label></span>
+      <span><label><input id="boxOn" type="checkbox" checked> 횡보 박스 선</label></span>
       <span><label><input id="strip" type="checkbox" checked> 하단: 장세 비율 띠</label></span>
       <span><label><input id="ma" type="checkbox" checked> 이평선 보기</label> <b style="color:#ffeb3b">SMA 20</b> · <b style="color:#ff9800">50</b> · <b style="color:#f44336">200</b> · <b style="color:#fff">VWMA 100</b></span>
       <span><label><input id="vb" type="checkbox" checked> 거래량 가중 밴드 중앙선(점선)</label> 추세 <input id="vl" type="number" value="24"> 평활 <input id="vs" type="number" value="14"> 폭 <input id="vm" type="number" value="1" step="0.1"></span>
@@ -83,6 +84,7 @@
     autoscaleInfoProvider: function () { return { priceRange: { minValue: 0, maxValue: 100 } }; } });
   [30, 70].forEach(function (v) { rsiS.createPriceLine({ price: v, color: 'rgba(138,144,160,0.5)', lineWidth: 1, lineStyle: 2, axisLabelVisible: false }); });
   chart.priceScale('rsi').applyOptions({ visible: false });
+  var boxHi = chart.addLineSeries({ color: '#9aa3b8', lineWidth: 1, lineStyle: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }), boxLo = chart.addLineSeries({ color: '#9aa3b8', lineWidth: 1, lineStyle: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
   var jaw = line('#2196f3'), teeth = line('#ef5350'), lips = line('#26a69a');
   var vwbS = chart.addLineSeries({ color: '#5cf0d7', lineWidth: 2, lineStyle: LightweightCharts.LineStyle.Dashed, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
   var ma20 = line('#ffeb3b'), ma50 = line('#ff9800'), ma200 = line('#f44336'), vw100 = line('#ffffff');
@@ -160,6 +162,16 @@
       else if (ONE[e.from] || PAN[e.from]) mk.push({ time: d.t[e.i], position: (e.from === 'downOne' || e.from === 'panicSell') ? 'belowBar' : 'aboveBar', shape: 'circle', color: '#5b9dff', text: '끝' });
     });
     candle.setMarkers(mk);
+    (function () {      // 횡보 박스 상단·하단 점선: 박스가 있는 구간만(없는 봉은 빈 점으로 끊는다). 큰 하락 뒤면 주황, 큰 상승 뒤면 청록
+      var bx = res.bx, hiD = [], loD = [], k, nh = null, nl = null, ph = null, pl = null, nxH = new Array(N), nxL = new Array(N), CLR = 'rgba(0,0,0,0)';
+      for (k = N - 1; k >= 0; k--) { if (bx.on[k]) { nh = bx.hi[k]; nl = bx.lo[k]; } nxH[k] = nh; nxL[k] = nl; }
+      // 박스가 없는 봉은 투명한 점으로 이어 두어(선이 다른 박스와 비스듬히 이어지는 것을 막는다) 안 보이게 한다
+      for (k = 0; k < N; k++) {
+        if ($('boxOn').checked && bx.on[k]) { var col = bx.post[k] < 0 ? '#ff9f43' : bx.post[k] > 0 ? '#4db6ac' : '#9aa3b8'; hiD.push({ time: d.t[k], value: bx.hi[k], color: col }); loD.push({ time: d.t[k], value: bx.lo[k], color: col }); ph = bx.hi[k]; pl = bx.lo[k]; }
+        else { var gh = nxH[k] != null ? nxH[k] : ph, gl = nxL[k] != null ? nxL[k] : pl; if (gh != null) { hiD.push({ time: d.t[k], value: gh, color: CLR }); loD.push({ time: d.t[k], value: gl, color: CLR }); } }
+      }
+      boxHi.setData(hiD); boxLo.setData(loD);
+    })();
     lastRes = res; shownI = -1; placeCur(); if (shownI === -1) showAt(res, i);
     $('log').innerHTML = '<b>최근 장세 변화</b>' + res.ev.slice(-14).reverse().map(function (e) {
       return '<div style="color:' + L[e.to].color + '">' + fmt(d.t[e.i]) + ' · ' + L[e.from].name + ' → ' + L[e.to].name + '</div>'; }).join('');
@@ -208,7 +220,7 @@
     sync();
   })();
   JunoCards.init($('cardsHost'), draw, $('sym').value);
-  ['vol', 'rsi', 'rsip', 'strip', 'vb', 'vl', 'vs', 'vm', 'ma'].forEach(function (id) { $(id).addEventListener('change', draw); });
+  ['vol', 'rsi', 'rsip', 'boxOn', 'strip', 'vb', 'vl', 'vs', 'vm', 'ma'].forEach(function (id) { $(id).addEventListener('change', draw); });
   $('more').addEventListener('click', loadMore); $('reload').addEventListener('click', load);
   $('sym').addEventListener('change', function () { JunoCards.setSymbol($('sym').value); data = null; load(); }); $('bar').addEventListener('change', function () { data = null; load(); });
   load(); setInterval(load, 60000);

@@ -50,7 +50,13 @@
       { k: '_h', t: 'h', pre: '보라일 때·선 아래일 때 각 장세 점수에 더할 % (마이너스는 줄이기)' }].concat(DUR_KEYS.map(function (x) { return NUM('b_' + x[0], x[1], '%', 5); })) };
   CARDS.vrb = { desc: '급락한 뒤 V자로 되돌리고 그 위에서 버티면 하락 원웨이·패닉셀 점수를 낮춰요(미국 주식처럼 저점 반등이 잦은 종목용). 급등 뒤 되돌림은 반대쪽(상승 원웨이·패닉바이)에 같은 방식으로 적용돼요.',
     f: [NUM('lh', '최근', '시간의 고점→저점을 봄'), NUM('mn', '그 하락 폭이 변동성의', '배 이상일 때만 판단', 0.25), NUM('rt', '그 하락의', '% 이상을 되돌리면', 5), NUM('hh', '그 위에서', '시간 넘게 버티면', 0.5), NUM('cut', '점수를', '% 낮추기', 5)] };
-  var DURMETA = { name: '200선 이탈 기간', color: '#b0b6c8' }, EXTRA = ['dur', 'vwb', 'vrb'], META = { vrb: { name: 'V자 반등', color: '#ffb74d' }, dur: DURMETA, vwb: { name: '거래량 가중 밴드 중앙선', color: '#5cf0d7' } };
+  CARDS.box = { desc: '같은 가격대가 이어지는 횡보를 "박스"로 잡아요. 박스가 이어진 시간으로 티어를 매기고(거래량이 낮으면 한 칸 위), 그 세기만큼 횡보장 점수를 키우고 원웨이·패닉 점수를 낮춰요. 큰 하락(상승) 뒤의 횡보는 간보기 단계라서 그쪽 방향은 덜 낮춰요.',
+    f: [NUM('lh', '박스 시작: 최근', '시간 고저폭이'), NUM('bw', '변동성의', '배 이하', 0.1), NUM('mg', '끝: 종가가 박스 밖으로 변동성의', '배 넘게 나가면', 0.05),
+      { k: 'vol', t: 'bool', pre: '거래량도 봄: 낮으면 티어 한 칸 위, 보통 이상이면 한 칸 아래' }, NUM('vh', '거래량: 최근', '시간 평균을'), NUM('vd', '', '일 평균과 비교'), NUM('vlow', '비율이', '이하면 낮음', 0.05),
+      NUM('h1', '1티어:', '시간 이상'), NUM('h2', '2티어:', '시간 이상'), NUM('h3', '3티어:', '시간 이상 (그 미만은 영향 없음)'), NUM('s1', '1티어 세기', '%', 10), NUM('s2', '2티어 세기', '%', 10), NUM('s3', '3티어 세기', '%', 10),
+      NUM('br', '횡보장 점수 +', '%', 5), NUM('bo', '원웨이·패닉 점수 −', '%', 5),
+      { k: 'pd', t: 'bool', pre: '큰 하락·상승 뒤의 횡보는 간보기로 따로 봄' }, NUM('pdm', '"큰 하락" = 하락 원웨이 때 고점→저점이 변동성의', '배 이상', 0.5), NUM('pdh', '그 하락 원웨이가 끝난 뒤', '시간까지 "큰 하락 뒤"로 봄'), NUM('rc', '가격이 그 하락폭의', '%까지 못 돌아왔을 때만', 5), NUM('bp', '간보기일 때 그쪽 방향(하락 뒤면 하락)은 낮추는 양의', '%만 적용', 10)] };
+  var DURMETA = { name: '200선 이탈 기간', color: '#b0b6c8' }, EXTRA = ['dur', 'vwb', 'vrb', 'box'], META = { box: { name: '횡보 박스', color: '#9aa3b8' }, vrb: { name: 'V자 반등', color: '#ffb74d' }, dur: DURMETA, vwb: { name: '거래량 가중 밴드 중앙선', color: '#5cf0d7' } };
   // 설정은 종목마다 따로 저장한다(키: junobot.cfg.v3.종목). 처음 여는 종목은 코인이면 기존 공용 설정을 복사하고, 주식 선물(이름에 '-' 없음)이면 기본값에 반등을 세게 본 초기값으로 시작한다.
   function skey() { return sym ? KEY + '.' + sym : KEY; }
   function load() {
@@ -152,7 +158,7 @@
   // 마지막 봉 기준 비율·현재 값 갱신 (입력칸은 다시 만들지 않아 입력 중에도 안전)
   function update(res, idx) {
     var i = idx == null ? res.labels.length - 1 : idx, ex = B.explain(res, i); last = res; lastEx = ex;
-    updateDur(res, i); updateVwb(res, i); updateVrb(res, i); updateImp(res, i);
+    updateDur(res, i); updateVwb(res, i); updateVrb(res, i); updateBox(res, i); updateImp(res, i);
     B.KEYS.forEach(function (k) {
       var e = els[k], on = res.cfg[k].on, w = res.W[k][i];
       e.pct.textContent = on ? Math.round(w * 100) + '%' : '꺼짐'; e.bar.style.width = on ? Math.round(w * 100) + '%' : '0';
@@ -187,6 +193,11 @@
     h += '<tr class="tt"><td class="n">전부 곱하면</td>' + B.KEYS.map(function (k) { return cell(I.total[k], false); }).join('') + '</tr></table>';
     h += '<div class="lg">' + B.KEYS.map(function (k) { return '<span><i style="background:' + L[k].color + '"></i>' + L[k].name + '</span>'; }).join(' ') + '</div>';
     impEl.innerHTML = h;
+  }
+  function updateBox(res, i) {
+    var e = els.box, X = B.boxAt(res, i); if (!e) return;
+    e.pct.textContent = !X.on ? '꺼짐' : X.act ? (X.post ? (X.post < 0 ? '하락 뒤 ' : '상승 뒤 ') : '') + Math.round(X.hours) + '시간' + (X.tier ? ' · ' + X.tier + '티어' : '') : '없음';
+    e.pct.style.minWidth = '0'; e.pct.style.fontSize = '12px'; e.bar.parentNode.style.display = 'none'; e.view(); e.fill();
   }
   function pie(cv, res, idx) {
     var ctx = cv.getContext('2d'), s = cv.width, r = s / 2 - 2, a = -Math.PI / 2, i = idx == null ? res.labels.length - 1 : idx;

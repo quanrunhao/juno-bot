@@ -25,6 +25,9 @@
       b_panicSell: 5, b_downOne: 12, b_down: 15, b_range: 0, b_up: -12, b_upOne: -15, b_panicBuy: 0 },
     // V자 반등: 최근 lh시간 고점→저점 하락(변동성 mn배 이상)을 가격이 rt% 이상 되돌리고 hh시간 넘게 그 위에서 버티면, 하락 원웨이·패닉셀 점수를 cut% 낮춘다(위로 급등했다가 되돌리는 쪽은 반대로)
     vrb: { on: true, open: false, lh: 24, mn: 1, rt: 60, hh: 2, cut: 60 },
+    // 횡보 박스: 최근 lh시간 고저폭이 변동성의 bw배 이하면 그 고점~저점을 박스로 잡고, 종가가 박스 밖 mg배 이상 나가면 끝낸다. 박스가 이어진 시간으로 티어(1·2·3)를 매기고(거래량이 낮으면 한 칸 위, 아니면 한 칸 아래),
+    // 그 세기만큼 횡보장 점수를 br% 키우고 원웨이·패닉 점수를 bo% 낮춘다. 큰 하락(하락 원웨이 때 고점→저점 하락이 변동성의 pdm배 이상이었고, 그 뒤 pdh시간 이내이며 가격이 그 하락폭의 rc%까지 못 돌아옴) 뒤의 횡보는 '간보기'라서 하락 쪽은 bp%만 낮춘다(상승 뒤는 반대).
+    box: { on: true, open: false, lh: 24, bw: 0.5, mg: 0.25, vol: true, vh: 12, vd: 30, vlow: 0.7, h1: 48, h2: 24, h3: 12, s1: 100, s2: 60, s3: 30, br: 30, bo: 20, pd: true, pdh: 504, rc: 60, pdm: 3, bp: 50 },
     common: { smooth: 3, stick: 0.1, asym: true, smUp: 6, smDn: 2, stUp: 0.2, stDn: 0.05, wh: 6, wr: 8, vw: 30, vfix: 0, mx: 50 }
   };
   var MIRROR = { panicSell: 'panicBuy', panicBuy: 'panicSell', downOne: 'upOne', upOne: 'downOne', down: 'up', up: 'down', range: 'range' };
@@ -71,6 +74,48 @@
       out.mdn[i] = cd >= hb ? Math.max(0, 1 - P.cut / 100) : 1; out.mup[i] = cu >= hb ? Math.max(0, 1 - P.cut / 100) : 1;
     }
     return out;
+  }
+  // ---- 횡보 박스: 봉마다 박스 여부·상단/하단·지속 시간·티어·세기·거래량 낮음·큰 하락(상승) 뒤인지
+  function boxState(d, P, base, du, dnInfo, upInfo, durP) {
+    var N = d.c.length, bph = N > 1 ? 3600 / (d.t[1] - d.t[0]) : 12, nw = Math.max(2, Math.round(P.lh * bph)), nh = function (h) { return Math.max(1, Math.round(h * bph)); },
+        vS = B.sma(d.v, nh(P.vh)), vL = B.sma(d.v, nh(24 * P.vd)), o = { postAll: new Array(N), on: new Array(N), hi: new Array(N), lo: new Array(N), hours: new Array(N), tier: new Array(N), str: new Array(N), low: new Array(N), post: new Array(N), exit: new Array(N), vr: new Array(N) },
+        i, j, box = null, lastEx = -1e9, exDir = 0, lastDn = -1e9, lastUp = -1e9, dnE = null, upE = null, ST = { 0: 0, 1: P.s1 / 100, 2: P.s2 / 100, 3: P.s3 / 100 };
+    var qh = [], ql = [];
+    for (i = 0; i < N; i++) {
+      var v = base.vol[i] / 100 * d.c[i];
+      while (qh.length && d.h[qh[qh.length - 1]] <= d.h[i]) qh.pop(); qh.push(i); while (qh[0] <= i - nw) qh.shift();
+      while (ql.length && d.l[ql[ql.length - 1]] >= d.l[i]) ql.pop(); ql.push(i); while (ql[0] <= i - nw) ql.shift();
+      if (dnInfo[i] && dnInfo[i].active) {      // 하락 원웨이 에피소드: 시작 직전 24시간 고점(peak)과 지금까지의 최저(trough)를 기억
+        if (!dnE || i - lastDn > nh(48)) { var pk = -1e18; for (j = Math.max(0, i - nh(24)); j <= i; j++) if (d.h[j] > pk) pk = d.h[j]; dnE = { peak: pk, trough: d.l[i] }; } else if (d.l[i] < dnE.trough) dnE.trough = d.l[i];
+        lastDn = i;
+      }
+      if (upInfo[i] && upInfo[i].active) {
+        if (!upE || i - lastUp > nh(48)) { var tr = 1e18; for (j = Math.max(0, i - nh(24)); j <= i; j++) if (d.l[j] < tr) tr = d.l[j]; upE = { trough: tr, peak: d.h[i] }; } else if (d.h[i] > upE.peak) upE.peak = d.h[i];
+        lastUp = i;
+      }
+      var dnCtx = P.pd && dnE && (dnE.peak - dnE.trough) / dnE.peak * 100 >= P.pdm * base.vol[i] && i - lastDn <= P.pdh * bph && d.c[i] <= dnE.trough + P.rc / 100 * (dnE.peak - dnE.trough),
+          upCtx = P.pd && upE && (upE.peak - upE.trough) / upE.trough * 100 >= P.pdm * base.vol[i] && i - lastUp <= P.pdh * bph && d.c[i] >= upE.peak - P.rc / 100 * (upE.peak - upE.trough);
+      o.postAll[i] = dnCtx && upCtx ? (lastDn >= lastUp ? -1 : 1) : dnCtx ? -1 : upCtx ? 1 : 0;      // 둘 다 해당하면 더 최근 에피소드를 따른다
+      if (!box) {
+        if (i >= nw - 1 && v > 0 && (d.h[qh[0]] - d.l[ql[0]]) / v <= P.bw && i - lastEx > 0) box = { s: i - nw + 1, hi: d.h[qh[0]], lo: d.l[ql[0]] };
+      } else if (d.c[i] > box.hi + P.mg * v || d.c[i] < box.lo - P.mg * v) { exDir = d.c[i] > box.hi ? 1 : -1; lastEx = i; box = null; }
+      o.exit[i] = !box && i - lastEx <= Math.max(1, nh(1)) ? exDir : 0;
+      if (!box) { o.on[i] = false; o.hi[i] = o.lo[i] = null; o.hours[i] = 0; o.tier[i] = 0; o.str[i] = 0; o.low[i] = false; o.post[i] = 0; o.vr[i] = null; continue; }
+      var hrs = (i - box.s + 1) / bph, vr = vS[i] != null && vL[i] > 0 ? vS[i] / vL[i] : null, low = P.vol && vr != null && vr <= P.vlow, hi2 = P.vol && vr != null && vr > P.vlow;
+      var t = hrs >= P.h1 ? 1 : hrs >= P.h2 ? 2 : hrs >= P.h3 ? 3 : 0;
+      if (t > 0 || low) { if (low && t !== 1) t = t === 0 ? 3 : t - 1; else if (hi2 && t > 0) t = t === 3 ? 0 : t + 1; }
+      o.on[i] = true; o.hi[i] = box.hi; o.lo[i] = box.lo; o.hours[i] = hrs; o.tier[i] = t; o.str[i] = ST[t]; o.low[i] = low; o.vr[i] = vr;
+      o.post[i] = o.postAll[i];
+    }
+    return o;
+  }
+  function boxMult(cb, bx, j) {
+    var mu = {}, s = bx.on[j] ? bx.str[j] : 0, p = bx.post[j], x;
+    KEYS.forEach(function (k) { mu[k] = 1; });
+    if (s <= 0) return mu;
+    mu.range = 1 + cb.br / 100 * s;
+    ['panicSell', 'downOne', 'upOne', 'panicBuy'].forEach(function (k) { var dnSide = k === 'panicSell' || k === 'downOne', keep = (p < 0 && dnSide) || (p > 0 && !dnSide) ? cb.bp / 100 : 1; mu[k] = Math.max(0, 1 - cb.bo / 100 * s * keep); });
+    return mu;
   }
   // ---- 며칠 단위 원웨이 점수: 48시간 수익률·24시간 낙폭·24시간 아래마감 비율·24시간 거래량(7일 평균 대비) 4개의 기하평균.
   //      th 이상이면 시작, 20이평 위 마감이 eh시간 이어지면 끝(em = ATR 배수만큼 위여야 인정)
@@ -227,9 +272,14 @@
     row('회복 신호 (이빨선)', c.dur.on && c.dur.rec, P.rec);
     row('밴드 중앙선 색', c.vwb.on, V.color);
     row('밴드 중앙선 거리', c.vwb.on && c.vwb.dist, V.distM);
+    row('횡보 박스', c.box.on, boxAt(res, j).mult);
     var vm = {}; KEYS.forEach(function (k) { vm[k] = 1; }); if (R.on) { vm.panicSell = R.mdn; vm.downOne = R.mdn; vm.panicBuy = R.mup; vm.upOne = R.mup; }
     row('V자 반등', R.on, vm);
     return { rows: rows, total: tot };
+  }
+  function boxAt(res, j) {
+    var b = res.bx, cb = res.cfg.box;
+    return { postAll: b.postAll[j], on: cb.on, act: b.on[j], hi: b.hi[j], lo: b.lo[j], hours: b.hours[j], tier: b.tier[j], str: b.str[j], low: b.low[j], vr: b.vr[j], post: b.post[j], exit: b.exit[j], mult: boxMult(cb, b, j) };
   }
   function vrbAt(res, j) {
     var v = res.vr, P = res.cfg.vrb; if (!v) return { on: false };
@@ -273,6 +323,8 @@
         KEYS.forEach(function (x) { S[x][i] *= vm[x]; });
       }
     }
+    var bx = boxState(d, cfg.box, base, du, o1.info, o2.info, { side: du.side, hours: du.hours, h1: cfg.dur.h1 });
+    if (cfg.box.on) for (i = 0; i < N; i++) { var bm = boxMult(cfg.box, bx, i); KEYS.forEach(function (x) { S[x][i] *= bm[x]; }); }
     var vr = cfg.vrb.on ? vrebound(d, cfg.vrb, base) : null;
     if (vr) for (i = 0; i < N; i++) { S.panicSell[i] *= vr.mdn[i]; S.downOne[i] *= vr.mdn[i]; S.panicBuy[i] *= vr.mup[i]; S.upOne[i] *= vr.mup[i]; }
     // 비율로 바꾸기: 켜진 칸만, 점수+0.03 을 합 1로. 그다음 EMA로 부드럽게
@@ -295,12 +347,15 @@
     }
     var ev = [];
     for (i = 1; i < N; i++) if (labels[i] !== labels[i - 1]) ev.push({ i: i, from: labels[i - 1], to: labels[i] });
-    return { bph: N > 1 ? 3600 / (d.t[1] - d.t[0]) : 12, cfg: cfg, A: A, base: base, S: S, W: W, labels: labels, ev: ev, info: info, du: du, vb: vb, vr: vr, dd: d, dur: durAt({ cfg: cfg, du: du }, N - 1), R: { down: Rdn, up: Rup } };
+    return { bph: N > 1 ? 3600 / (d.t[1] - d.t[0]) : 12, cfg: cfg, A: A, base: base, S: S, W: W, labels: labels, ev: ev, info: info, du: du, vb: vb, vr: vr, bx: bx, dd: d, dur: durAt({ cfg: cfg, du: du }, N - 1), R: { down: Rdn, up: Rup } };
   }
 
   // 대표 장세 옆에 붙일 주의 문구: 최근 wh시간 사이 비율이 wr%p 이상 오르고 지금 12% 이상인 장세를 알려 준다. 대표 장세가 빠르게 줄고 있으면 그것도 알려 준다
   function watch(res, i) {
     var c = res.cfg.common, nb = Math.max(1, Math.round(c.wh * (res.bph || 12))), j = Math.max(0, i - nb), cur = res.labels[i], out = [], L = B.LABELS, rise = c.wr / 100;
+    var bxa = boxAt(res, i);
+    if (bxa.on && bxa.act && bxa.tier > 0) out.push({ key: 'range', d: 9, t: (bxa.post < 0 ? '⚠ 큰 하락 뒤 ' + (Math.round(bxa.hours * 10) / 10) + '시간째 횡보 (간보기) · 박스 하단 이탈 시 재하락 주의' : bxa.post > 0 ? '큰 상승 뒤 ' + (Math.round(bxa.hours * 10) / 10) + '시간째 횡보 (간보기) · 박스 상단 이탈 시 되돌림 주의' : '같은 가격대 ' + (Math.round(bxa.hours * 10) / 10) + '시간째 (' + Math.round(bxa.lo) + ' ~ ' + Math.round(bxa.hi) + ') · ' + bxa.tier + '티어') });
+    else if (bxa.on && bxa.exit) out.push({ key: 'range', d: 9, t: '박스 ' + (bxa.exit > 0 ? '상단 위로 이탈했어요 · 상승 쪽 주의' : '하단 아래로 이탈했어요 · 하락 쪽 주의') });
     if (c.wh <= 0 || i - j < 1) return out;
     function pc(x) { return Math.round(x * 100); }
     KEYS.forEach(function (k) {
@@ -315,6 +370,8 @@
   }
   // 복합 장세: 횡보장과 하락장(상승장)이 1·2위이고 2위 비율이 1위의 mx% 이상이면 '횡보 하락장'(횡보 상승장)으로 부른다. 대표 장세(label)는 그대로 두고 이름만 덧붙인다.
   function mixAt(res, i) {
+    var pa = res.bx && res.cfg.box.on ? res.bx.postAll[i] : 0;      // 큰 하락(상승) 뒤의 횡보 = 간보기
+    if (pa && res.labels[i] === 'range') return pa < 0 ? { key: 'rangePostDn', name: '하락 후 횡보 (간보기)', color: '#ff9f43', guide: '큰 하락 뒤 방향을 가늠하는 횡보 · 저점 이탈 시 재하락 주의, 반등은 속도·거래량 확인 (임시 기준)' } : { key: 'rangePostUp', name: '상승 후 횡보 (간보기)', color: '#4db6ac', guide: '큰 상승 뒤 방향을 가늠하는 횡보 · 고점 이탈 시 추가 상승, 이탈 실패 시 되돌림 주의 (임시 기준)' };
     var c = res.cfg, mx = c.common.mx, L = B.LABELS, rows = KEYS.filter(function (k) { return c[k].on; }).sort(function (a, b) { return res.W[b][i] - res.W[a][i]; }), a = rows[0], b = rows[1];
     if (!(mx > 0) || !a || !b || res.labels[i] === 'none' || res.W[a][i] <= 0 || res.W[b][i] < res.W[a][i] * mx / 100) return null;
     var p = [a, b].sort().join('|');
@@ -370,6 +427,14 @@
     o.vwb = [{ t: '중앙선 색: ' + (V.st > 0 ? '민트(상승)' : V.st < 0 ? '보라(하락)' : '미정(회색)'), ok: V.st !== 0 }];
     if (cv.dist) o.vwb.push({ t: '가격과 중앙선의 거리 ' + (V.dist >= 0 ? '+' : '') + f1(V.dist) + '% = 변동성의 ' + f1(Math.abs(V.distX)) + '배 (' + cv.dmin + '배 이하 영향 없음, ' + cv.dmax + '배 이상 최대) → 세기 ' + Math.round(V.dstr * 100) + '%', ok: V.dstr > 0 });
     o.vwb.push(cv.on ? { t: '지금 곱해지는 값: ' + B.KEYS.map(function (k) { return nmv[k].name + ' ×' + (Math.round(V.mult[k] * 100) / 100); }).join(' · '), ok: true } : { t: '꺼져 있어서 점수에 반영되지 않아요', ok: false });
+    var BX = boxAt(res, i), cbx = c.box, pr = function (x) { return x >= 1000 ? Math.round(x).toLocaleString('en-US') : (Math.round(x * 100) / 100).toString(); };
+    if (!BX.on) o.box = [{ t: '꺼져 있어서 점수에 반영되지 않아요', ok: false }];
+    else if (!BX.act) o.box = [{ t: '지금은 박스가 없어요 (최근 ' + cbx.lh + '시간 고저폭이 변동성의 ' + cbx.bw + '배 이하가 되면 시작)', ok: false }].concat(BX.exit ? [{ t: '방금 박스 ' + (BX.exit > 0 ? '상단' : '하단') + ' 이탈', ok: true }] : []);
+    else {
+      o.box = [{ t: '가격대 박스 ' + pr(BX.lo) + ' ~ ' + pr(BX.hi) + ' · ' + f1(BX.hours) + '시간째', ok: true },
+        { t: BX.tier ? BX.tier + '티어 (세기 ' + Math.round(BX.str * 100) + '%)' + (cbx.vol && BX.vr != null ? ' · 거래량 12h/30일 ' + f1(BX.vr) + '배 ' + (BX.low ? '낮음 → 한 칸 위' : '보통 이상 → 한 칸 아래') : '') : '아직 ' + cbx.h3 + '시간 미만이라 영향 없음', ok: BX.tier > 0 }];
+      if (BX.post) o.box.push({ t: BX.post < 0 ? '큰 하락 뒤의 횡보(간보기): 하락 쪽은 ' + cbx.bp + '%만 낮춰요 · 박스 하단 이탈 시 재하락 주의' : '큰 상승 뒤의 횡보(간보기): 상승 쪽은 ' + cbx.bp + '%만 낮춰요 · 박스 상단 이탈 시 되돌림 주의', ok: true });
+    }
     var R = vrbAt(res, i), cr = c.vrb;
     if (!R.on) o.vrb = [{ t: '꺼져 있어서 점수에 반영되지 않아요', ok: false }];
     else {
@@ -381,6 +446,6 @@
     }
     return o;
   }
-  B.DEFAULTS = DEFAULTS; B.defaults = defaults; B.merge = merge; B.analyse = analyse; B.explain = explain; B.durAt = durAt; B.watch = watch; B.vwbAt = vwbAt; B.mixAt = mixAt; B.impact = impact; B.vrbAt = vrbAt;
+  B.DEFAULTS = DEFAULTS; B.defaults = defaults; B.merge = merge; B.analyse = analyse; B.explain = explain; B.durAt = durAt; B.watch = watch; B.vwbAt = vwbAt; B.boxAt = boxAt; B.mixAt = mixAt; B.impact = impact; B.vrbAt = vrbAt;
   if (typeof module !== 'undefined' && module.exports) module.exports = B;
 })(typeof window !== 'undefined' ? window : globalThis);
