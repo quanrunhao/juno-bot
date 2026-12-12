@@ -34,7 +34,7 @@
   }
   /* 장세 판별. 봉마다 { s: 'down'|'up'|'none' , ev: 'start'|'end'|null } 를 돌려준다.
      시작: 최근 n봉 중 m봉 이상이 세 선 전부의 아래(위)에서 마감하고, 지금 봉도 그렇다.
-     기울기(sk)·입 벌림(gk)·거래량(vk)은 0이면 끔. 해제 후 cool봉은 새 시작 금지. minMin분 이하로 끝난 원웨이는 시작·해제 모두 삭제(0이면 끔).
+     기울기(sk)·입 벌림(gk)·거래량(vk)은 0이면 끔. 해제 후 cool봉은 새 시작 금지. minMin분 이하로 끝난 원웨이는 시작·해제 모두 삭제(0이면 끔). only='down'|'up' 이면 그 방향만 본다.
      order=true 면 선 순서도 정렬돼야 시작(하락: 입술<이빨<턱, 상승: 반대) — 선이 엉킨 구간의 헛시작을 줄인다.
      해제: 턱(Jaw)을 반대로 뚫으면 끝. brk: 'close'(종가 마감) | 'touch'(꼬리만 닿아도), hold: 연속 몇 봉 */
   function regime(d, A, P) {
@@ -60,8 +60,8 @@
           var gOkDn = (P.sk <= 0 || steep >= P.sk) && (P.gk <= 0 || -wide >= P.gk) && (P.vk <= 0 || vol >= P.vk),
               gOkUp = (P.sk <= 0 || -steep >= P.sk) && (P.gk <= 0 || wide >= P.gk) && (P.vk <= 0 || vol >= P.vk);
           var ordDn = !P.order || (A.lips[i] < A.teeth[i] && A.teeth[i] < jw), ordUp = !P.order || (A.lips[i] > A.teeth[i] && A.teeth[i] > jw);
-          if (dn >= P.m && d.c[i] < lo0 && ordDn && gOkDn) { st = 'down'; o.ev = 'start'; run = 0; }
-          else if (up >= P.m && d.c[i] > hi0 && ordUp && gOkUp) { st = 'up'; o.ev = 'start'; run = 0; }
+          if (dn >= P.m && d.c[i] < lo0 && ordDn && gOkDn && P.only !== 'up') { st = 'down'; o.ev = 'start'; run = 0; }
+          else if (up >= P.m && d.c[i] > hi0 && ordUp && gOkUp && P.only !== 'down') { st = 'up'; o.ev = 'start'; run = 0; }
         }
       } else {
         var x = st === 'down' ? (P.brk === 'touch' ? d.h[i] : d.c[i]) > jw : (P.brk === 'touch' ? d.l[i] : d.c[i]) < jw;

@@ -9,48 +9,39 @@
 <style>
   /* iOS 12 Safari 기준: flex gap·ResizeObserver·?. ?? 같은 새 문법은 쓰지 않는다 */
   html,body { margin:0; background:#0f141c; color:#e8eaf0; font:15px/1.5 -apple-system,sans-serif; -webkit-text-size-adjust:100%; }
-  .wrap { padding:12px 14px; max-width:760px; margin:0 auto; }
-  h1 { font-size:16px; margin:0 0 10px; } h1 i { color:#5b9dff; font-style:normal; }
-  .card { background:#171b24; border-radius:10px; padding:12px 14px; margin-bottom:10px; border-left:5px solid #8a90a0; }
-  .card.down { border-color:#ef5350; } .card.up { border-color:#26a69a; }
-  .card h2 { margin:0 0 2px; font-size:18px; } .card p { margin:0; color:#8a90a0; }
-  .row { margin-bottom:10px; color:#8a90a0; font-size:13px; }
-  .row span, .row button, .row select, .row input { margin:0 8px 6px 0; display:inline-block; }
+  .wrap { padding:12px 0; max-width:820px; margin:0 auto; }
+  h1 { font-size:16px; margin:0 14px 10px; } h1 i { color:#5b9dff; font-style:normal; }
+  #state { margin:0 14px 10px; padding:12px 14px; border-radius:10px; background:#171b24; border-left:5px solid #8a90a0; min-height:92px; }
+  #state canvas { float:right; margin-left:12px; } #state h2 { margin:0 0 2px; font-size:19px; } #state p { margin:2px 0 0; color:#8a90a0; }
+  .row { margin:0 14px 10px; color:#8a90a0; font-size:13px; } .row span, .row button, .row select { display:inline-block; margin:0 8px 6px 0; }
   input,select,button { background:#171b24; color:#e8eaf0; border:1px solid #262b38; border-radius:6px; padding:6px 8px; font-size:14px; }
-  input[type=number] { width:56px; }
-  #log div { padding:3px 0; font-size:14px; color:#8a90a0; } .s{color:#26a69a} .e{color:#5b9dff} .d{color:#ef5350}
-  #beat { font-size:12px; color:#8a90a0; margin:6px 0; }
+  #log { margin:0 14px; } #log div { padding:3px 0; font-size:14px; color:#8a90a0; }
+  #beat { font-size:12px; color:#8a90a0; margin:6px 14px; }
 </style>
 </head>
 <body>
 <div class="wrap">
   <h1>Juno <i>Bot</i> · 장세 감시 (관찰 모드, 주문 없음)</h1>
-  <div id="state" class="card"><h2>불러오는 중…</h2><p></p></div>
+  <div id="state"><h2>불러오는 중…</h2><p></p></div>
   <div class="row">
     <span>봉 <select id="bar"><option value="5m">5분봉</option><option value="15m">15분봉</option></select></span>
     <span>종목 <select id="sym"><option>BTC-USDT-SWAP</option><option>ETH-USDT-SWAP</option></select></span>
-    <span>최근 <input id="n" type="number" value="12">봉 중 <input id="m" type="number" value="10">봉</span>
-    <span><label><input id="ord" type="checkbox" checked> 선 순서 정렬도 확인</label></span>
-    <span>해제 <select id="brk"><option value="close">종가 마감</option><option value="touch">꼬리 터치</option></select> <input id="hold" type="number" value="1">봉 연속</span>
     <button id="snd">🔔 소리 켜기 (한 번 눌러야 해요)</button>
-  </div>
-  <div class="row">
-    <span>원웨이는 가파르고 거래량이 있어야: 턱 기울기 <input id="sk" type="number" value="1.5" step="0.25">ATR/12봉 · 입 벌림 <input id="gk" type="number" value="1" step="0.25">ATR · 거래량 평소의 <input id="vk" type="number" value="1.2" step="0.25">배 (0이면 끔) · 해제 후 <input id="cool" type="number" value="12">봉 쉬기</span>
-    <span>원웨이가 <input id="mn" type="number" value="30">분 이하로 끝나면 없던 일로 (0이면 끔)</span>
-    <span>패닉: 최근 <input id="pw" type="number" value="6">봉에서 <input id="pk" type="number" value="5" step="0.5">ATR 이상 움직임 + 거래량 평소의 <input id="pv" type="number" value="3" step="0.5">배 이상</span>
-    <span>횡보 판정: 20·50이평 간격이 <input id="flat" type="number" value="1" step="0.25">ATR 미만</span>
   </div>
   <div class="row"><span id="span"></span> <button id="more">⏪ 과거 더 불러오기</button></div>
   <div id="beat"></div>
+  <div id="cardsHost"></div>
   <div id="log"></div>
 </div>
 <script src="core.js"></script>
+<script src="mix.js"></script>
 <script src="feed.js"></script>
+<script src="cards.js"></script>
 <script>
 (function () {
   'use strict';
-  var $ = function (id) { return document.getElementById(id); };
-  var data = null, lastSt = null, lastEvT = 0, actx = null, ok = 0, loading = false;
+  var $ = function (id) { return document.getElementById(id); }, B = JunoBot, L = B.LABELS;
+  var data = null, lastSt = null, lastEvT = 0, actx = null, ok = 0, loading = false, pend = false, PAN = { panicSell: 1, panicBuy: 1 }, ONE = { downOne: 1, upOne: 1 };
 
   function beep(n) {   // 장세가 바뀌면 삑. 아이패드는 화면을 한 번 눌러 소리를 켜 둬야 나온다
     if (!actx) return;
@@ -63,15 +54,7 @@
     var AC = window.AudioContext || window.webkitAudioContext; if (!AC) { this.textContent = '이 기기는 소리를 못 내요'; return; }
     actx = actx || new AC(); if (actx.resume) actx.resume(); beep(1); this.textContent = '🔔 소리 켜짐';
   });
-
-  var pend = false;
-  function load() {
-    if (loading) { pend = true; return; } loading = true;
-    JunoFeed.latest($('sym').value, $('bar').value).then(function () { data = JunoFeed.bars($('sym').value, $('bar').value); ok = Date.now(); draw(); setSpan(); })
-      .catch(function (e) { $('beat').textContent = '⚠ 시세 받기 실패: ' + e.message + ' (다음 주기에 다시 시도)'; })
-      .then(function () { loading = false; if (pend) { pend = false; load(); } });
-  }
-
+  function fmt(t) { var d = new Date(t * 1000); return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
   function moreLabel() { $('more').textContent = '⏪ 과거 더 불러오기 (+' + (Math.round(900 * ($('bar').value === '15m' ? 15 : 5) / 1440 * 10) / 10) + '일)'; }
   function setSpan() {
     var d = data, i = JunoFeed.info($('sym').value, $('bar').value); if (!d || !d.t.length) return;
@@ -79,49 +62,40 @@
     $('span').textContent = '불러온 기간 ' + (a.getMonth() + 1) + '/' + a.getDate() + ' ~ 지금 (' + days + '일, ' + d.t.length + '봉)' + (i.done ? ' · 더 이상 과거 없음' : '');
     $('more').disabled = i.done; moreLabel();
   }
+  function load() {
+    if (loading) { pend = true; return; } loading = true;
+    JunoFeed.latest($('sym').value, $('bar').value).then(function () { data = JunoFeed.bars($('sym').value, $('bar').value); ok = Date.now(); draw(); setSpan(); })
+      .catch(function (e) { $('beat').textContent = '⚠ 시세 받기 실패: ' + e.message + ' (다음 주기에 다시 시도)'; })
+      .then(function () { loading = false; if (pend) { pend = false; load(); } });
+  }
   function loadMore() {
     if (loading) return; loading = true; $('more').textContent = '받는 중…';
     JunoFeed.more($('sym').value, $('bar').value, 3).then(function () { data = JunoFeed.bars($('sym').value, $('bar').value); draw(); setSpan(); })
       .catch(function (e) { $('beat').textContent = '⚠ 과거 받기 실패: ' + e.message; })
       .then(function () { loading = false; moreLabel(); });
   }
-  function opts() {
-    return { reg: { n: +$('n').value, m: +$('m').value, brk: $('brk').value, hold: +$('hold').value, order: $('ord').checked, sk: +$('sk').value, gk: +$('gk').value, vk: +$('vk').value, cool: +$('cool').value, minMin: +$('mn').value },
-             cls: { pw: +$('pw').value, pk: +$('pk').value, pv: +$('pv').value, flat: +$('flat').value } };
-  }
-  var ONE = { downOne: 1, upOne: 1 }, PAN = { panicSell: 1, panicBuy: 1 };
-  function analyse(d) {
-    var o = opts(), A = JunoBot.alligator(d), R = JunoBot.regime(d, A, o.reg), C = JunoBot.classify(d, A, R, o.cls), ev = [], i;
-    for (i = 1; i < C.length; i++) if (C[i] !== C[i - 1]) ev.push({ i: i, from: C[i - 1], to: C[i] });
-    return { A: A, R: R, C: C, ev: ev };
-  }
-  function cardHtml(d, x) {
-    var i = x.C.length - 1, k = x.C[i], L = JunoBot.LABELS[k], inf = x.C.info[i], jv = x.A.jaw[i], extra = '';
-    if (ONE[k] && jv != null) extra = '<p>해제선(턱) ' + jv.toFixed(1) + ' · 현재가 ' + d.c[i].toFixed(1) + '</p>';
-    if (PAN[k]) extra = '<p>최근 가격 변동 ' + Math.abs(inf.chg).toFixed(1) + ' ATR · 거래량 평소의 ' + inf.vm.toFixed(1) + '배</p>';
-    return { cls: 'card', color: L.color, html: '<h2>' + L.name + '</h2><p>' + L.guide + '</p>' + extra };
-  }
-  function evText(e) { return JunoBot.LABELS[e.from].name + ' → ' + JunoBot.LABELS[e.to].name; }
-
-  function fmt(t) { var d = new Date(t * 1000); return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
   function draw() {
     var d = data; if (!d || !d.c.length) return;
-    var x = analyse(d), c = cardHtml(d, x), s = $('state');
-    s.className = c.cls; s.style.borderLeftColor = c.color; s.innerHTML = c.html;
-    $('log').innerHTML = '<b>최근 장세 변화</b>' + x.ev.slice(-12).reverse().map(function (e) {
-      return '<div style="color:' + JunoBot.LABELS[e.to].color + '">' + fmt(d.t[e.i]) + ' · ' + evText(e) + '</div>'; }).join('');
-    var key = x.C[x.C.length - 1], t = d.t[d.t.length - 1];
-    if (lastSt !== null && key !== lastSt && t > lastEvT) beep(PAN[key] ? 4 : ONE[key] ? 3 : 2);
-    lastSt = key; lastEvT = t;
+    var res = B.analyse(d, JunoCards.cfg()), i = d.c.length - 1, k0 = res.labels[i];
+    var top = B.KEYS.filter(function (k) { return res.cfg[k].on; }).sort(function (a, b) { return res.W[b][i] - res.W[a][i]; }).slice(0, 3);
+    var s = $('state'); s.style.borderLeftColor = L[k0].color;
+    s.innerHTML = '<canvas id="pie" width="96" height="96"></canvas><h2 style="color:' + L[k0].color + '">' + L[k0].name + '</h2><p>' + L[k0].guide + '</p><p>' +
+      top.map(function (k) { return L[k].name + ' ' + Math.round(res.W[k][i] * 100) + '%'; }).join(' · ') + '</p>';
+    JunoCards.pie($('pie'), res); JunoCards.update(res);
+    $('log').innerHTML = '<b>최근 장세 변화</b>' + res.ev.slice(-12).reverse().map(function (e) {
+      return '<div style="color:' + L[e.to].color + '">' + fmt(d.t[e.i]) + ' · ' + L[e.from].name + ' → ' + L[e.to].name + '</div>'; }).join('');
+    var t = d.t[i];
+    if (lastSt !== null && k0 !== lastSt && t > lastEvT) beep(PAN[k0] ? 4 : ONE[k0] ? 3 : 2);
+    lastSt = k0; lastEvT = t;
   }
-  $('more').addEventListener('click', loadMore);
   setInterval(function () {   // 살아있음 표시: 이 줄이 멈춰 있으면 페이지가 멈춘 거예요
     var sec = ok ? Math.round((Date.now() - ok) / 1000) : -1;
     if (sec >= 0) $('beat').textContent = '마지막 갱신 ' + sec + '초 전' + (sec > 180 ? ' ⚠ 오래됨 – 새로고침 해 주세요' : '');
   }, 5000);
-  ['n', 'm', 'brk', 'hold', 'ord', 'pw', 'pk', 'pv', 'flat', 'sk', 'gk', 'vk', 'cool', 'mn'].forEach(function (id) { $(id).addEventListener('change', draw); });
-  function resetLoad() { lastSt = null; data = null; load(); }
-  $('sym').addEventListener('change', resetLoad); $('bar').addEventListener('change', resetLoad);
+  JunoCards.init($('cardsHost'), draw);
+  $('more').addEventListener('click', loadMore);
+  function reset() { lastSt = null; data = null; load(); }
+  $('sym').addEventListener('change', reset); $('bar').addEventListener('change', reset);
   load(); setInterval(load, 30000);
 })();
 </script>

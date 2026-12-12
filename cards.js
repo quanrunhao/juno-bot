@@ -1,0 +1,108 @@
+/* 장세 7개 칸 화면(공용, 옛 브라우저용 문법). 칸마다 자기 기준을 펼쳐 놓고, 켜고 끄고, 접고 펼 수 있다. 설정은 이 기기에 저장된다. */
+(function (root) {
+  'use strict';
+  var B = root.JunoBot, KEY = 'junobot.cfg.v2', cfg, onChange = null, els = {}, saveT = null, last = null, lastEx = null;
+  var css = '.cds{margin:0 14px 10px}.cd{background:#171b24;border:1px solid #262b38;border-radius:10px;margin-bottom:6px;overflow:hidden}' +
+    '.cd.cur{border-color:#5b9dff}.cd.off{opacity:.45}.cd-h{padding:9px 12px;cursor:pointer;display:block;position:relative;-webkit-user-select:none;user-select:none}' +
+    '.cd-h .ar{display:inline-block;width:14px;color:#8a90a0}.cd-h .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:7px}' +
+    '.cd-h b{font-size:15px}.cd-h .pct{display:inline-block;min-width:46px;text-align:right;margin-left:10px;color:#e8eaf0;font-weight:600}' +
+    '.cd-h .bar{display:inline-block;vertical-align:middle;width:90px;height:7px;background:#0f1218;border-radius:4px;margin-left:8px;overflow:hidden}' +
+    '.cd-h .bar i{display:block;height:100%;width:0}.cd-h .sw{float:right;color:#8a90a0;font-size:13px;cursor:pointer}.cd-h .sw input{margin:0 4px 0 0;vertical-align:middle}' +
+    '.cd-b{padding:4px 14px 10px 31px;border-top:1px solid #262b38;color:#8a90a0;font-size:13px}.cd-b .desc{margin:6px 0 8px}' +
+    '.cd-b .f{display:block;margin:5px 0}.cd-b input[type=number]{width:62px;background:#0f1218;color:#e8eaf0;border:1px solid #262b38;border-radius:6px;padding:4px 6px;font-size:14px}' +
+    '.cd-b select{background:#0f1218;color:#e8eaf0;border:1px solid #262b38;border-radius:6px;padding:4px 6px;font-size:14px}' +
+    '.cd-b .now{margin-top:8px;padding-top:6px;border-top:1px dashed #262b38}.cd-b .now div{padding:1px 0}.ok{color:#26a69a}.no{color:#8a90a0}' +
+    '.cmn{margin:8px 14px 0;color:#8a90a0;font-size:13px}.cmn input{width:56px;background:#171b24;color:#e8eaf0;border:1px solid #262b38;border-radius:6px;padding:4px 6px;font-size:14px}' +
+    '.cmn span{display:inline-block;margin-right:14px}.cds-h{margin:0 14px 6px;color:#8a90a0;font-size:13px}.cds-h button{background:#171b24;color:#e8eaf0;border:1px solid #262b38;border-radius:6px;padding:3px 9px;font-size:13px;margin-left:6px;cursor:pointer}';
+  var NUM = function (k, pre, post, step) { return { k: k, t: 'num', pre: pre, post: post || '', step: step || 1 }; };
+  var PANIC = function (dn) { return [NUM('pw', '최근', '봉 동안'), NUM('pk', '가격이 ATR의', '배 이상 ' + (dn ? '하락' : '상승'), 0.5), NUM('pv', '그 사이 거래량이 평소(20봉 평균)의', '배 이상', 0.5), NUM('cool', '조건이 끝나도', '봉 동안 서서히 줄어듦')]; };
+  var ONEW = function (dn) { return [NUM('n', '최근', '봉 중'), NUM('m', '', '봉 이상이 세 선 ' + (dn ? '아래' : '위') + '에서 마감'), { k: 'order', t: 'bool', pre: '선 순서 정렬 필요 (' + (dn ? '입술<이빨<턱' : '입술>이빨>턱') + ')' },
+    NUM('sk', '턱 기울기 ≥', 'ATR/12봉 (0이면 끔)', 0.25), NUM('gk', '입 벌림 ≥', 'ATR (0이면 끔)', 0.25), NUM('vk', '거래량 ≥ 평소의', '배 (0이면 끔)', 0.1),
+    { k: 'brk', t: 'sel', pre: '해제:', post: '', opts: [['close', '턱을 종가로 돌파'], ['touch', '턱을 꼬리로 터치']] }, NUM('hold', '위 조건이', '봉 연속이면 해제'), NUM('cool', '해제 후', '봉 쉬기'), NUM('minMin', '시작~해제가', '분 이하면 없던 일로 (0이면 끔)')]; };
+  var CARDS = {
+    panicSell: { desc: '짧은 시간에 가격이 급락하고 거래량이 터질 때.', f: PANIC(true) },
+    downOne: { desc: '눌림 없이 선 아래로 가파르게 내려가는 장. 숏만 허용, 롱 차단.', f: ONEW(true) },
+    down: { desc: '원웨이는 아니지만 20이평이 50이평 아래로 벌어져 내려가는 장.', f: [NUM('flat', '20·50이평 간격이 ATR의', '배 이상 (+ 가격이 50이평 아래)', 0.25)] },
+    range: { desc: '위 상태가 아닐수록 커져요. 20·50이평 간격이 좁을수록 횡보. (기준은 하락장·상승장 간격의 평균)', f: [] },
+    up: { desc: '원웨이는 아니지만 20이평이 50이평 위로 벌어져 오르는 장.', f: [NUM('flat', '20·50이평 간격이 ATR의', '배 이상 (+ 가격이 50이평 위)', 0.25)] },
+    upOne: { desc: '눌림 없이 선 위로 가파르게 오르는 장. 롱만 허용, 숏 차단.', f: ONEW(false) },
+    panicBuy: { desc: '짧은 시간에 가격이 급등하고 거래량이 터질 때.', f: PANIC(false) }
+  };
+  function load() { try { return B.merge(JSON.parse(localStorage.getItem(KEY))); } catch (e) { return B.merge(null); } }
+  function save() { clearTimeout(saveT); saveT = setTimeout(function () { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch (e) {} }, 200); }
+  function ce(tag, cls, html) { var e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
+  function fire() { save(); if (onChange) onChange(); }
+
+  function field(k, f) {
+    var row = ce('label', 'f'), P = cfg[k], inp;
+    if (f.t === 'num') {
+      row.appendChild(document.createTextNode(f.pre + ' ')); inp = ce('input'); inp.type = 'number'; inp.step = f.step; inp.value = P[f.k];
+      inp.addEventListener('change', function () { var v = parseFloat(inp.value); if (v === v) { P[f.k] = v; fire(); } });
+      row.appendChild(inp); row.appendChild(document.createTextNode(' ' + f.post));
+    } else if (f.t === 'bool') {
+      inp = ce('input'); inp.type = 'checkbox'; inp.checked = !!P[f.k]; inp.addEventListener('change', function () { P[f.k] = inp.checked; fire(); });
+      row.appendChild(inp); row.appendChild(document.createTextNode(' ' + f.pre));
+    } else {
+      row.appendChild(document.createTextNode(f.pre + ' ')); inp = ce('select');
+      f.opts.forEach(function (o) { var op = ce('option', '', o[1]); op.value = o[0]; inp.appendChild(op); }); inp.value = P[f.k];
+      inp.addEventListener('change', function () { P[f.k] = inp.value; fire(); }); row.appendChild(inp);
+    }
+    return row;
+  }
+  function build(host) {
+    host.innerHTML = '';
+    var top = ce('div', 'cds-h', '장세 7칸 — 칸을 누르면 그 장세의 기준이 펼쳐져요. 안 쓰는 칸은 "사용"을 꺼요.');
+    var bo = ce('button', '', '모두 펼치기'), bc = ce('button', '', '모두 접기'), br = ce('button', '', '기본값으로');
+    top.appendChild(bo); top.appendChild(bc); top.appendChild(br); host.appendChild(top);
+    var wrap = ce('div', 'cds'); host.appendChild(wrap);
+    B.KEYS.forEach(function (k) {
+      var L = B.LABELS[k], P = cfg[k], c = ce('div', 'cd'), h = ce('div', 'cd-h'), b = ce('div', 'cd-b'), e = els[k] = {};
+      h.innerHTML = '<span class="ar"></span><span class="dot" style="background:' + L.color + '"></span><b>' + L.name + '</b><span class="pct">-</span><span class="bar"><i style="background:' + L.color + '"></i></span>';
+      var sw = ce('label', 'sw'), cb = ce('input'); cb.type = 'checkbox'; cb.checked = P.on; sw.appendChild(cb); sw.appendChild(document.createTextNode('사용')); h.appendChild(sw);
+      b.appendChild(ce('div', 'desc', CARDS[k].desc));
+      CARDS[k].f.forEach(function (f) { b.appendChild(field(k, f)); });
+      var now = ce('div', 'now'); b.appendChild(now);
+      c.appendChild(h); c.appendChild(b); wrap.appendChild(c);
+      e.c = c; e.ar = h.firstChild; e.pct = h.querySelector('.pct'); e.bar = h.querySelector('.bar i'); e.now = now; e.b = b; e.cb = cb;
+      function view() { b.style.display = P.open ? 'block' : 'none'; e.ar.textContent = P.open ? '▾' : '▸'; c.className = 'cd' + (P.on ? '' : ' off') + (e.cur ? ' cur' : ''); }
+      e.view = view; view();
+      e.fill = function () { if (!last || !P.open) return; e.now.innerHTML = '<div style="color:#e8eaf0">지금 값</div>' + (lastEx[k].length ? lastEx[k].map(function (x) { return '<div class="' + (x.ok ? 'ok' : 'no') + '">' + (x.ok ? '✓ ' : '· ') + x.t + '</div>'; }).join('') : '<div>계산 중…</div>'); };
+      h.addEventListener('click', function (ev) { if (ev.target === cb || ev.target === sw) return; P.open = !P.open; view(); e.fill(); save(); });
+      cb.addEventListener('change', function () { P.on = cb.checked; view(); fire(); });
+    });
+    var cm = ce('div', 'cmn');
+    var s1 = ce('span', '', '비율 부드럽게 '), i1 = ce('input'), s2 = ce('span', '', '바뀜 방지 '), i2 = ce('input');
+    i1.type = 'number'; i1.step = 1; i1.value = cfg.common.smooth; s1.appendChild(i1); s1.appendChild(document.createTextNode('봉'));
+    i2.type = 'number'; i2.step = 0.05; i2.value = cfg.common.stick; s2.appendChild(i2); s2.appendChild(document.createTextNode(' (1·2위 비율 차가 이보다 작으면 직전 장세 유지)'));
+    i1.addEventListener('change', function () { var v = parseFloat(i1.value); if (v === v) { cfg.common.smooth = v; fire(); } });
+    i2.addEventListener('change', function () { var v = parseFloat(i2.value); if (v === v) { cfg.common.stick = v; fire(); } });
+    cm.appendChild(s1); cm.appendChild(s2); host.appendChild(cm);
+    bo.addEventListener('click', function () { B.KEYS.forEach(function (k) { cfg[k].open = true; els[k].view(); els[k].fill(); }); save(); });
+    bc.addEventListener('click', function () { B.KEYS.forEach(function (k) { cfg[k].open = false; els[k].view(); }); save(); });
+    br.addEventListener('click', function () { if (confirm('7칸의 기준을 모두 기본값으로 되돌릴까요?')) { cfg = B.merge(null); build(host); fire(); } });
+  }
+  function init(host, cb) {
+    if (!document.getElementById('cds-css')) { var st = ce('style'); st.id = 'cds-css'; st.textContent = css; document.head.appendChild(st); }
+    cfg = load(); onChange = cb; build(host);
+  }
+  // 마지막 봉 기준 비율·현재 값 갱신 (입력칸은 다시 만들지 않아 입력 중에도 안전)
+  function update(res) {
+    var i = res.labels.length - 1, ex = B.explain(res); last = res; lastEx = ex;
+    B.KEYS.forEach(function (k) {
+      var e = els[k], on = res.cfg[k].on, w = res.W[k][i];
+      e.pct.textContent = on ? Math.round(w * 100) + '%' : '꺼짐'; e.bar.style.width = on ? Math.round(w * 100) + '%' : '0';
+      e.cur = res.labels[i] === k; e.view();
+      e.fill();
+    });
+  }
+  function pie(cv, res, idx) {
+    var ctx = cv.getContext('2d'), s = cv.width, r = s / 2 - 2, a = -Math.PI / 2, i = idx == null ? res.labels.length - 1 : idx;
+    ctx.clearRect(0, 0, s, s);
+    B.KEYS.forEach(function (k) {
+      var w = res.W[k][i]; if (!(w > 0)) return;
+      ctx.beginPath(); ctx.moveTo(s / 2, s / 2); ctx.arc(s / 2, s / 2, r, a, a + w * Math.PI * 2); ctx.closePath(); ctx.fillStyle = B.LABELS[k].color; ctx.fill(); a += w * Math.PI * 2;
+    });
+    ctx.globalCompositeOperation = 'destination-out'; ctx.beginPath(); ctx.arc(s / 2, s / 2, r * 0.56, 0, Math.PI * 2); ctx.fill(); ctx.globalCompositeOperation = 'source-over';
+  }
+  root.JunoCards = { init: init, update: update, pie: pie, cfg: function () { return cfg; } };
+})(window);
