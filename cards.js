@@ -126,12 +126,12 @@
   function updateDur(res, i) {
     var e = els.dur, D = B.durAt(res, i); if (!e || !D) return;
     e.pct.textContent = !D.on ? '꺼짐' : D.side ? (D.side > 0 ? '위 ' : '아래 ') + (D.tier ? D.tier + '티어' : '영향없음') + (D.dstr > 0 ? ' · 거리 ' + (D.dist > 0 ? '+' : '') + (Math.round(D.dist * 10) / 10) + '%' : '') : '-';
-    e.pct.style.minWidth = '76px'; e.bar.parentNode.style.width = '44px'; e.bar.style.width = D.on ? Math.round(Math.max(D.str, D.dstr) * 100) + '%' : '0'; e.view(); e.fill();
+    e.pct.style.minWidth = '0'; e.pct.style.fontSize = '12px'; e.bar.parentNode.style.display = 'none'; e.bar.style.width = D.on ? Math.round(Math.max(D.str, D.dstr) * 100) + '%' : '0'; e.view(); e.fill();
   }
   function updateVwb(res, i) {
     var e = els.vwb, V = B.vwbAt(res, i); if (!e) return;
     e.pct.textContent = !V.on ? '꺼짐' : (V.st > 0 ? '민트' : V.st < 0 ? '보라' : '미정') + (V.dstr > 0 ? ' · 거리 ' + (V.dist > 0 ? '+' : '') + (Math.round(V.dist * 10) / 10) + '%' : '');
-    e.pct.style.minWidth = '76px'; e.bar.parentNode.style.width = '44px'; e.bar.style.width = V.on ? Math.round(Math.max(V.st ? res.cfg.vwb.ss / 100 : 0, V.dstr) * 100) + '%' : '0'; e.view(); e.fill();
+    e.pct.style.minWidth = '0'; e.pct.style.fontSize = '12px'; e.bar.parentNode.style.display = 'none'; e.bar.style.width = V.on ? Math.round(Math.max(V.st ? res.cfg.vwb.ss / 100 : 0, V.dstr) * 100) + '%' : '0'; e.view(); e.fill();
   }
   function pie(cv, res, idx) {
     var ctx = cv.getContext('2d'), s = cv.width, r = s / 2 - 2, a = -Math.PI / 2, i = idx == null ? res.labels.length - 1 : idx;

@@ -22,6 +22,8 @@
   #chart { position:relative; height:62vh; margin:0 14px; border:1px solid var(--line); border-radius:10px; }
   #log { margin:10px 14px 24px; color:var(--muted); font-size:13px; } #log div { padding:2px 0; }
   #cardsHost { padding-top:0; }
+  #fitA { position:absolute; right:6px; bottom:34px; z-index:6; width:26px; height:22px; padding:0; border-radius:5px; font-size:12px; font-weight:700; background:rgba(23,27,36,.9); color:#8a90a0; border:1px solid #3a4152; cursor:pointer; }
+  #fitA.on { color:#5b9dff; border-color:#5b9dff; }
   #cur { position:absolute; top:0; bottom:28px; width:0; z-index:5; pointer-events:none; display:none; border-left:1px solid rgba(255,255,255,.85); }
   #cur .hd { position:absolute; left:-11px; top:0; width:22px; height:100%; cursor:ew-resize; pointer-events:auto; touch-action:none; }
   #cur .kn { position:absolute; left:-8px; top:50%; width:16px; height:34px; margin-top:-17px; background:#e8eaf0; border-radius:8px; opacity:.9; }
@@ -49,7 +51,7 @@
       <span><label><input id="ma" type="checkbox" checked> 이평선 보기</label> <b style="color:#ffeb3b">SMA 20</b> · <b style="color:#ff9800">50</b> · <b style="color:#f44336">200</b> · <b style="color:#fff">VWMA 100</b></span>
       <span><label><input id="vb" type="checkbox" checked> 거래량 가중 밴드 중앙선(점선)</label> 추세 <input id="vl" type="number" value="24"> 평활 <input id="vs" type="number" value="14"> 폭 <input id="vm" type="number" value="1" step="0.1"></span>
     </div>
-    <div id="chart"><div id="cur"><div class="bx"></div><div class="hd"><div class="kn"></div></div></div></div>
+    <div id="chart"><button id="fitA" title="가격축 자동 맞춤 (보이는 구간에 딱 맞게). 더블클릭하면 최근 구간으로 보기도 되돌려요">A</button><div id="cur"><div class="bx"></div><div class="hd"><div class="kn"></div></div></div></div>
     <div id="log"></div>
   </div>
   <div id="right"><div id="cardsHost"></div></div>
@@ -191,6 +193,16 @@
     chart.subscribeClick(function (p) { if (p && p.time && data) { curT = data.t[idxAt(p.time)]; placeCur(); } });
     chart.timeScale().subscribeVisibleTimeRangeChange(placeCur);
     $('curOn').addEventListener('change', function () { shownI = -1; placeCur(); if (shownI === -1 && lastRes) showAt(lastRes, data.t.length - 1); });
+  })();
+  // ---- A 버튼: 가격축을 지금 보이는 봉에 딱 맞춰 준다(트레이딩뷰의 A). 가격축을 손으로 끌면 꺼지고, 다시 누르면 켜진다. 더블클릭 = 보기 구간도 최근으로 되돌림
+  (function () {
+    var b = $('fitA');
+    function sync() { b.className = chart.priceScale('right').options().autoScale ? 'on' : ''; }
+    function fit() { chart.priceScale('right').applyOptions({ autoScale: true }); sync(); }
+    b.addEventListener('click', fit);
+    b.addEventListener('dblclick', function () { if (data) { var n = data.t.length; chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - 180), to: n + 5 }); } fit(); });
+    ['mouseup', 'wheel', 'touchend', 'dblclick'].forEach(function (ev) { $('chart').addEventListener(ev, function () { setTimeout(sync, 30); }); });
+    sync();
   })();
   JunoCards.init($('cardsHost'), draw);
   ['vol', 'rsi', 'rsip', 'strip', 'vb', 'vl', 'vs', 'vm', 'ma'].forEach(function (id) { $(id).addEventListener('change', draw); });
