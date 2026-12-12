@@ -122,16 +122,19 @@
   function multiScore(d, A, P, dir, base) {
     var N = d.c.length, out = new Array(N), info = new Array(N), dn = dir === 'down', bph = N > 1 ? 3600 / (d.t[1] - d.t[0]) : 12,
         nh = function (h) { return Math.max(1, Math.round(h * bph)); }, n24 = nh(24), nr = nh(P.rh), eb = Math.max(1, nh(P.eh)),
-        vS = B.sma(d.v, n24), vL = B.sma(d.v, nh(168)), rs = P.rk > 0 ? B.rsi(d.c, P.rn) : null, pre = [0], i, k, on = false, run = 0, prevBad = false;
+        vS = B.sma(d.v, n24), vL = B.sma(d.v, nh(168)), rs = P.rk > 0 ? B.rsi(d.c, P.rn) : null, pre = [0], cv = [0], i, k, on = false, run = 0, prevBad = false;
+    // 불러온 기간이 7일보다 짧으면 있는 만큼(최소 24시간)의 평균 거래량을 기준으로 쓴다(그전에는 판정이 통째로 0이 되었다)
+    for (i = 0; i < N; i++) cv.push(cv[i] + d.v[i]);
+    for (i = 0; i < N; i++) if (vL[i] == null && i >= n24) vL[i] = cv[i + 1] / (i + 1);
     for (i = 0; i < N; i++) {
       var lo = A.jaw[i] == null ? null : Math.min(A.jaw[i], A.teeth[i], A.lips[i]), hi2 = A.jaw[i] == null ? null : Math.max(A.jaw[i], A.teeth[i], A.lips[i]);
       pre.push(pre[i] + (lo != null && (dn ? d.c[i] < lo : d.c[i] > hi2) ? 1 : 0));
     }
     for (i = 0; i < N; i++) {
-      if (i < nh(168) || vL[i] == null || A.jaw[i] == null || base.a[i] == null || base.s20[i] == null) { out[i] = 0; info[i] = null; continue; }
+      if (i < n24 || vL[i] == null || A.jaw[i] == null || base.a[i] == null || base.s20[i] == null) { out[i] = 0; info[i] = null; continue; }
       var ext = dn ? -1e18 : 1e18;
       for (k = i - n24 + 1; k <= i; k++) { if (dn ? d.h[k] > ext : d.l[k] < ext) ext = dn ? d.h[k] : d.l[k]; }
-      var ret = (d.c[i] / d.c[i - nr] - 1) * 100 * (dn ? -1 : 1), dd = (d.c[i] / ext - 1) * 100 * (dn ? -1 : 1), fr = (pre[i + 1] - pre[i + 1 - n24]) / n24, vr = vS[i] / vL[i];
+      var ret = (d.c[i] / d.c[Math.max(0, i - nr)] - 1) * 100 * (dn ? -1 : 1), dd = (d.c[i] / ext - 1) * 100 * (dn ? -1 : 1), fr = (pre[i + 1] - pre[i + 1 - n24]) / n24, vr = vS[i] / vL[i];
       var vp = base.vol[i], comp = [cl(ret / vp / P.rx), cl(dd / vp / P.dx), cl(fr / P.bf), cl(vr / P.vh)], g = 1, rv = rs ? rs[i] : null;
       if (rs && rv != null) comp.push(cl(dn ? (50 - rv) / (50 - P.rk) : (rv - 50) / (50 - P.rk)));
       for (k = 0; k < comp.length; k++) g *= Math.max(0.02, comp[k]);
