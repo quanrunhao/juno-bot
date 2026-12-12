@@ -15,6 +15,8 @@ var R2 = {
   knn: null,           // 머신러닝 kNN 필터: null=끔, {N,K,addon,...}=신호 방향이 진입 방향과 같을 때만 진입(tools/indicators.js)
   hull: null,          // 헐 이동평균 밴드 필터: null=끔, {typ,len,shift}=방향이 진입 방향과 같을 때만 진입
   rsi: null,           // RSI 범위 필터: {p:14, sMin,sMax: 숏 진입 허용 RSI 범위, lMin,lMax: 롱 진입 허용 범위}. 예) 이미 과매도(<30)면 숏 금지 = {sMin:30}
+  rsiExit: null,       // RSI 청산: {p:14, short:30, long:70, win:true, rest:청산 뒤 쉬는 시간} 숏은 RSI가 short 이하, 롱은 long 이상이 되면 종가에 청산(win=true면 이익 중일 때만)
+  rsiAdd: null,        // RSI 추가 매수 제한: {p:14, short:30, long:70} 숏은 RSI<short, 롱은 RSI>long 이면 추가 매수 안 함
   conf: 1,             // 장세가 반대로 나온 봉이 연속 conf개면 청산
   be: 0, trail: null,  // be: 최대이익이 이 % 넘으면 손절을 본전으로 / trail: [시작%, 돌려줄 비율]
   keepWin: 0,          // 최대이익이 이 % 넘은 거래는 장세 반대로 자르지 않음(손절·목표·추적으로만)
@@ -31,6 +33,7 @@ function run2(d, inst, R) {
     }
     ext[nm] = a;
   });
+  var RX = R.rsiExit ? B.rsi(d.c, R.rsiExit.p || 14) : null, RA = R.rsiAdd ? B.rsi(d.c, R.rsiAdd.p || 14) : null;
   var RS = R.rsi ? B.rsi(d.c, R.rsi.p || 14) : null;
   var HB = R.hull ? IND.hullBand(d, R.hull) : null;
   var KN = R.knn ? IND.knn(d, R.knn) : null;
@@ -57,7 +60,8 @@ function run2(d, inst, R) {
       if (R.be && pos.mfe >= R.be) pos.stop = pos.side > 0 ? Math.max(pos.stop, pos.avg * 1.0008) : Math.min(pos.stop, pos.avg * 0.9992);   // 본전 이동
       if (R.trail && pos.mfe >= R.trail[0]) { var tp = pos.avg * (1 + pos.side * pos.mfe * (1 - R.trail[1]) / 100 / lev); pos.stop = pos.side > 0 ? Math.max(pos.stop, tp) : Math.min(pos.stop, tp); }   // 최대 이익의 일부만 돌려주는 추적 손절
       if (pos.side > 0 ? d.l[i] <= pos.stop : d.h[i] >= pos.stop) { close(i, pos.stop, '손절'); continue; }
-      if (pos.n <= R.adds.length) {                         // 추가 매수: 숏=위의 다음 이평선, 롱=아래의 다음 이평선 또는 패닉셀
+      if (R.rsiExit && RX[i] != null && pos.side * (d.c[i] / pos.avg - 1) > (R.rsiExit.win ? 0 : -1) && (pos.side < 0 ? RX[i] <= R.rsiExit.short : RX[i] >= R.rsiExit.long)) { close(i, d.c[i], 'RSI'); if (R.rsiExit.rest) restUntil = Math.max(restUntil, i + R.rsiExit.rest * bph); continue; }
+      if (pos.n <= R.adds.length && !(R.rsiAdd && RA[i] != null && (pos.side < 0 ? RA[i] < R.rsiAdd.short : RA[i] > R.rsiAdd.long))) {                         // 추가 매수: 숏=위의 다음 이평선, 롱=아래의 다음 이평선 또는 패닉셀
         var trig = null;
         R.levels.forEach(function (nm) { var a = lvl(nm); if (!a || a[i] == null) return; var L = a[i]; if (pos.side < 0 ? (L > pos.lastP && d.h[i] >= L) : (L < pos.lastP && d.l[i] <= L)) if (trig === null || (pos.side < 0 ? L < trig : L > trig)) trig = L; });
         if (trig === null && pos.side > 0 && lab === 'panicSell' && d.c[i] < pos.lastP) trig = d.c[i];
