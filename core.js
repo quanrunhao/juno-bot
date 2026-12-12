@@ -118,6 +118,33 @@
     return { tl: tl, st: st };
   }
 
+  /* 200선 유지 시간과 이탈 등급.
+     선 위(아래)에서 종가가 연속으로 마감하는 시간을 센다. 반대편 마감이 tol봉을 넘어 이어지면 이탈로 확정(그 사이 tol봉 이내의 찌름은 무시).
+     hold[i] = 방향(+1 선 위 / -1 선 아래) × 지금까지 유지한 시간(시간 단위). ev = 이탈 확정 사건 {i, from(+1/-1), hours(직전 유지 시간), tier(1·2·3, 0은 해당 없음)}
+     등급: h1시간 이상 1티어, h2시간 이상 2티어, h3시간 이상 3티어. (처음 선이 계산되는 봉부터 세므로 그 앞은 알 수 없다) */
+  function holdTiers(d, ma, P) {
+    P = Object.assign({ tol: 2, h1: 72, h2: 24, h3: 12 }, P || {});
+    var n = d.c.length, hold = new Array(n).fill(null), ev = [], side = 0, start = 0, opp = 0, i;
+    var sec = n > 1 && d.t ? d.t[1] - d.t[0] : 300;
+    function tier(h) { return h >= P.h1 ? 1 : h >= P.h2 ? 2 : h >= P.h3 ? 3 : 0; }
+    for (i = 0; i < n; i++) {
+      if (ma[i] == null) continue;
+      var sd = d.c[i] > ma[i] ? 1 : d.c[i] < ma[i] ? -1 : side;
+      if (side === 0) { side = sd || 1; start = i; opp = 0; }
+      else if (sd === side) opp = 0;
+      else {
+        opp++;
+        if (opp > P.tol) {
+          var first = i - opp + 1, hrs = (first - start) * sec / 3600;
+          ev.push({ i: i, from: side, hours: hrs, tier: tier(hrs) });
+          side = sd; start = first; opp = 0;
+        }
+      }
+      hold[i] = side * ((i - start + 1) * sec / 3600);
+    }
+    return { hold: hold, ev: ev };
+  }
+
   /* 7단계 장세: panicSell / downOne / down / range / up / upOne / panicBuy
      패닉: 최근 pw봉 동안 종가가 ATR의 pk배 이상 움직이고 그 사이 거래량이 평균(20봉)의 pv배 이상 터짐. 조건이 끝나도 pcool봉은 유지.
      하락장/상승장: 원웨이가 아니고, 20이평과 50이평이 ATR의 flat배 이상 벌어졌고 가격이 50이평 반대편에 있음. 나머지는 횡보. */
@@ -159,6 +186,6 @@
     }
     return out;
   }
-  var api = { rma: rma, sma: sma, vwma: vwma, atr: atr, alligator: alligator, regime: regime, classify: classify, vwb: vwb, LABELS: LABELS };
+  var api = { rma: rma, sma: sma, vwma: vwma, atr: atr, alligator: alligator, regime: regime, classify: classify, vwb: vwb, holdTiers: holdTiers, LABELS: LABELS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.JunoBot = api;
 })(typeof window !== 'undefined' ? window : globalThis);

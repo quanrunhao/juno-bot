@@ -35,6 +35,7 @@
 </header>
 <div id="state"><h2>불러오는 중…</h2><p></p></div>
 <div id="rules">
+  <span><label><input id="sub" type="checkbox"> 하단 보조(실험 중): 200선 유지 시간</label> 1티어 <input id="h1" type="number" value="72">시간 · 2티어 <input id="h2" type="number" value="24">시간 · 3티어 <input id="h3" type="number" value="12">시간 이상 · 이탈 확정 <input id="ht" type="number" value="2">봉 넘게 반대편 마감</span>
   <span><label><input id="vb" type="checkbox" checked> 거래량 가중 밴드 중앙선(점선)</label> 추세 <input id="vl" type="number" value="24"> 평활 <input id="vs" type="number" value="14"> 폭 <input id="vm" type="number" value="1" step="0.1"></span>
   <span><label><input id="ma" type="checkbox" checked> 이평선 보기</label> <b style="color:#ffeb3b">SMA 20</b> · <b style="color:#ff9800">50</b> · <b style="color:#f44336">200</b> · <b style="color:#fff">VWMA 100</b></span>
   <span>시작: 최근 <input id="n" type="number" value="12"> 봉 중 <input id="m" type="number" value="10"> 봉 이상이 세 선 밖에서 마감</span>
@@ -59,11 +60,17 @@
     grid: { vertLines: { color: '#1b202b' }, horzLines: { color: '#1b202b' } }, timeScale: { timeVisible: true, secondsVisible: false }, rightPriceScale: { borderColor: '#262b38' } });
   var candle = chart.addCandlestickSeries({ upColor: '#26a69a', downColor: '#ef5350', borderVisible: false, wickUpColor: '#26a69a', wickDownColor: '#ef5350' });
   var line = function (c) { return chart.addLineSeries({ color: c, lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }); };
+  // 하단 보조: 같은 차트의 아래 22%를 쓴다. 200선 유지 시간(시간 단위): 위쪽 막대 = 선 위 유지, 아래쪽 막대 = 선 아래 유지
+  chart.priceScale('right').applyOptions({ scaleMargins: { top: 0.05, bottom: 0.27 } });
+  var subS = chart.addHistogramSeries({ priceScaleId: 'sub', priceLineVisible: false, lastValueVisible: false,
+    priceFormat: { type: 'custom', minMove: 0.1, formatter: function (v) { return Math.abs(v) >= 24 ? (Math.round(Math.abs(v) / 2.4) / 10) + '일' : Math.round(Math.abs(v)) + '시간'; } } });
+  chart.priceScale('sub').applyOptions({ scaleMargins: { top: 0.76, bottom: 0.02 }, borderVisible: false });
+  var subLines = [];
   var jaw = line('#2196f3'), teeth = line('#ef5350'), lips = line('#26a69a');
   // 이평선: SMA 20(노랑) → 50(주황) → 200(빨강) 그라데이션, 거래량 가중 이평(VWMA) 100은 흰색
   var vwbS = chart.addLineSeries({ color: '#5cf0d7', lineWidth: 2, lineStyle: LightweightCharts.LineStyle.Dashed, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
   var ma20 = line('#ffeb3b'), ma50 = line('#ff9800'), ma200 = line('#f44336'), vw100 = line('#ffffff');
-  var data = null, loading = false;
+  var data = null, loading = false, tierMk = [];
   window.addEventListener('resize', function () { chart.resize($('chart').clientWidth, $('chart').clientHeight); });
 
   var pend = false;
@@ -115,6 +122,24 @@
     var vb = JunoBot.vwb(d, { len: +$('vl').value, smooth: +$('vs').value, mult: +$('vm').value }), COL = { '1': '#5cf0d7', '-1': '#b32ac3', '0': 'rgba(128,128,128,0.6)' }, vd = [];
     if ($('vb').checked) vb.tl.forEach(function (v, i) { if (v != null) vd.push({ time: d.t[i], value: v, color: COL[vb.st[i]] }); });
     vwbS.setData(vd);
+    chart.priceScale('right').applyOptions({ scaleMargins: { top: 0.05, bottom: $('sub').checked ? 0.27 : 0.08 } });
+    var TP = { tol: +$('ht').value, h1: +$('h1').value, h2: +$('h2').value, h3: +$('h3').value };
+    var ht = JunoBot.holdTiers(d, JunoBot.sma(d.c, 200), TP), sd = [];
+    subLines.forEach(function (l) { subS.removePriceLine(l); }); subLines = [];
+    if ($('sub').checked) {
+      [[TP.h1, '1티어'], [TP.h2, '2티어'], [TP.h3, '3티어']].forEach(function (t) {
+        [t[0], -t[0]].forEach(function (p) { subLines.push(subS.createPriceLine({ price: p, color: 'rgba(138,144,160,0.55)', lineWidth: 1, lineStyle: 2, axisLabelVisible: p > 0, title: p > 0 ? t[1] : '' })); });
+      });
+      ht.hold.forEach(function (v, i) {
+        if (v == null) return; var a = Math.abs(v), al = a >= TP.h1 ? 1 : a >= TP.h2 ? 0.8 : a >= TP.h3 ? 0.55 : 0.3;
+        sd.push({ time: d.t[i], value: v, color: v > 0 ? 'rgba(38,166,154,' + al + ')' : 'rgba(239,83,80,' + al + ')' });
+      });
+    }
+    subS.setData(sd);
+    tierMk = ht.ev.filter(function (e) { return e.tier > 0; }).map(function (e) {
+      var br = e.from > 0;   // 위에 있다가 깨짐 = 이탈, 아래에 있다가 뚫음 = 회복
+      return { time: d.t[e.i], position: br ? 'aboveBar' : 'belowBar', shape: br ? 'arrowDown' : 'arrowUp', color: br ? '#ff5252' : '#69f0ae', text: '200선 ' + (br ? '이탈 ' : '회복 ') + e.tier + '티어 (' + (e.hours >= 48 ? Math.round(e.hours / 24 * 10) / 10 + '일' : Math.round(e.hours) + '시간') + ')' };
+    });
     var on = $('ma').checked;
     [[ma20, JunoBot.sma(d.c, 20)], [ma50, JunoBot.sma(d.c, 50)], [ma200, JunoBot.sma(d.c, 200)], [vw100, JunoBot.vwma(d.c, d.v, 100)]].forEach(function (m) { ln(m[0], on ? m[1] : []); });
     var mk = [];
@@ -123,12 +148,12 @@
       if (PAN[e.to] || ONE[e.to]) mk.push({ time: d.t[e.i], position: dn ? 'aboveBar' : 'belowBar', shape: dn ? 'arrowDown' : 'arrowUp', color: L[e.to].color, text: L[e.to].name });
       else if (ONE[e.from] || PAN[e.from]) mk.push({ time: d.t[e.i], position: ONE[e.from] && e.from === 'downOne' || e.from === 'panicSell' ? 'belowBar' : 'aboveBar', shape: 'circle', color: '#5b9dff', text: '끝' });
     });
-    candle.setMarkers(mk);
+    candle.setMarkers(mk.concat($('sub').checked ? tierMk : []).sort(function (p, q) { return p.time - q.time; }));
     var c = cardHtml(d, x), s = $('state'); s.className = ''; s.style.borderLeftColor = c.color; s.innerHTML = c.html;
     $('log').innerHTML = '<b>최근 장세 변화</b>' + x.ev.slice(-14).reverse().map(function (e) {
       var dt = new Date(d.t[e.i] * 1000); return '<div style="color:' + JunoBot.LABELS[e.to].color + '">' + dt.toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' · ' + evText(e) + '</div>'; }).join('');
   }
-  ['vb', 'vl', 'vs', 'vm', 'ma', 'n', 'm', 'brk', 'hold', 'ord', 'pw', 'pk', 'pv', 'flat', 'sk', 'gk', 'vk', 'cool', 'mn'].forEach(function (id) { $(id).addEventListener('change', draw); });
+  ['sub', 'h1', 'h2', 'h3', 'ht', 'vb', 'vl', 'vs', 'vm', 'ma', 'n', 'm', 'brk', 'hold', 'ord', 'pw', 'pk', 'pv', 'flat', 'sk', 'gk', 'vk', 'cool', 'mn'].forEach(function (id) { $(id).addEventListener('change', draw); });
   $('more').addEventListener('click', loadMore); $('sym').addEventListener('change', function () { data = null; load(); }); $('bar').addEventListener('change', function () { data = null; load(); }); $('reload').addEventListener('click', load);
   load(); setInterval(load, 60000);
 })();
