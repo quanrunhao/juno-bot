@@ -130,6 +130,12 @@
     }
     return out;
   }
+  // 봉 j 시점의 200선 이탈 기간 요약
+  function durAt(res, j) {
+    var du = res.du, cd = res.cfg.dur, mu = {};
+    KEYS.forEach(function (x) { mu[x] = du.side[j] && du.str[j] > 0 ? Math.max(0, 1 + cd['b_' + (du.side[j] < 0 ? x : MIRROR[x])] / 100 * du.str[j]) : 1; });
+    return { on: cd.on, side: du.side[j], hours: du.hours[j], tier: du.tier[j], str: du.str[j], mult: mu };
+  }
   function analyse(d, cfgIn) {
     var cfg = merge(cfgIn), N = d.c.length, A = B.alligator(d), i, k, key;
     var base = { a: B.atr(d, 14), s20: B.sma(d.c, 20), s50: B.sma(d.c, 50), va: B.sma(d.v, 20), vl: B.sma(d.v, 100) };
@@ -152,17 +158,13 @@
       info.trend.push({ gap: gap, below: d.c[i] < base.s50[i] });
     }
     // 200선 이탈 기간의 영향: 등급 세기만큼 각 장세 점수에 (1 + b×세기)를 곱한다. 점수가 0이면 그대로 0(없는 근거를 만들지는 않는다)
-    var du = durEffect(d, cfg.dur), dnow = null;
+    var du = durEffect(d, cfg.dur);
     if (cfg.dur.on) {
       for (i = 0; i < N; i++) {
         if (!du.side[i] || !(du.str[i] > 0)) continue;
         KEYS.forEach(function (x) { var b = cfg.dur['b_' + (du.side[i] < 0 ? x : MIRROR[x])] / 100; S[x][i] *= Math.max(0, 1 + b * du.str[i]); });
       }
     }
-    (function () {
-      var j = N - 1, mu = {}; KEYS.forEach(function (x) { mu[x] = du.side[j] && du.str[j] > 0 ? Math.max(0, 1 + cfg.dur['b_' + (du.side[j] < 0 ? x : MIRROR[x])] / 100 * du.str[j]) : 1; });
-      dnow = { on: cfg.dur.on, side: du.side[j], hours: du.hours[j], tier: du.tier[j], str: du.str[j], mult: mu };
-    })();
     // 비율로 바꾸기: 켜진 칸만, 점수+0.03 을 합 1로. 그다음 EMA로 부드럽게
     var W = {}, alpha = cfg.common.smooth > 1 ? 2 / (cfg.common.smooth + 1) : 1, prev = null;
     KEYS.forEach(function (x) { W[x] = new Array(N); });
@@ -180,12 +182,12 @@
     }
     var ev = [];
     for (i = 1; i < N; i++) if (labels[i] !== labels[i - 1]) ev.push({ i: i, from: labels[i - 1], to: labels[i] });
-    return { cfg: cfg, A: A, base: base, S: S, W: W, labels: labels, ev: ev, info: info, dur: dnow, R: { down: Rdn, up: Rup } };
+    return { cfg: cfg, A: A, base: base, S: S, W: W, labels: labels, ev: ev, info: info, du: du, dur: durAt({ cfg: cfg, du: du }, N - 1), R: { down: Rdn, up: Rup } };
   }
 
   // 마지막 봉 기준으로, 각 칸의 기준에 지금 값이 얼마인지 글로 풀어 준다 (칸을 펼쳤을 때 보여줌)
-  function explain(res) {
-    var i = res.labels.length - 1, c = res.cfg, o = {}, f1 = function (x) { return (Math.round(x * 10) / 10).toFixed(1); };
+  function explain(res, idx) {
+    var i = idx == null ? res.labels.length - 1 : idx, c = res.cfg, o = {}, f1 = function (x) { return (Math.round(x * 10) / 10).toFixed(1); };
     ['panicSell', 'panicBuy'].forEach(function (k) {
       var x = res.info[k][i], P = c[k], sg = k === 'panicSell' ? -1 : 1;
       o[k] = x ? [{ t: '최근 ' + P.pw + '봉 가격 변동 ' + f1(x.chg) + ' ATR (기준 ' + (sg * P.pk) + ')', ok: sg * x.chg >= P.pk }, { t: '거래량 최대 ' + f1(x.vm) + '배 (기준 ' + P.pv + '배)', ok: x.vm >= P.pv }].concat(P.rk > 0 && x.rsi != null ? [{ t: 'RSI(' + P.rp + ') ' + f1(x.rsi) + ' (기준 ' + (sg < 0 ? P.rk + ' 이하' : (100 - P.rk) + ' 이상') + ')', ok: sg < 0 ? x.rsi <= P.rk : x.rsi >= 100 - P.rk }] : []) : [];
@@ -217,7 +219,7 @@
     o.down = tr ? [{ t: '20·50이평 간격 ' + f1(tr.gap) + ' ATR (기준 -' + c.down.flat + ')', ok: tr.gap <= -c.down.flat }, { t: '가격이 50이평 ' + (tr.below ? '아래' : '위'), ok: tr.below }] : [];
     o.up = tr ? [{ t: '20·50이평 간격 ' + f1(tr.gap) + ' ATR (기준 +' + c.up.flat + ')', ok: tr.gap >= c.up.flat }, { t: '가격이 50이평 ' + (tr.below ? '아래' : '위'), ok: !tr.below }] : [];
     o.range = tr ? [{ t: '20·50이평 간격 ' + f1(Math.abs(tr.gap)) + ' ATR (작을수록 횡보)', ok: Math.abs(tr.gap) < (c.down.flat + c.up.flat) / 2 }] : [];
-    var D = res.dur, nm = B.LABELS;
+    var D = durAt(res, i), nm = B.LABELS;
     if (!D || !D.side) o.dur = [{ t: '200선 계산에는 200봉이 필요해요 (과거를 더 불러오세요)', ok: false }];
     else {
       var hh = D.hours >= 48 ? f1(D.hours / 24) + '일' : f1(D.hours) + '시간';
@@ -227,6 +229,6 @@
     }
     return o;
   }
-  B.DEFAULTS = DEFAULTS; B.defaults = defaults; B.merge = merge; B.analyse = analyse; B.explain = explain;
+  B.DEFAULTS = DEFAULTS; B.defaults = defaults; B.merge = merge; B.analyse = analyse; B.explain = explain; B.durAt = durAt;
   if (typeof module !== 'undefined' && module.exports) module.exports = B;
 })(typeof window !== 'undefined' ? window : globalThis);

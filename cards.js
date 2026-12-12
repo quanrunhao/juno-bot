@@ -103,9 +103,9 @@
     cfg = load(); onChange = cb; build(host);
   }
   // 마지막 봉 기준 비율·현재 값 갱신 (입력칸은 다시 만들지 않아 입력 중에도 안전)
-  function update(res) {
-    var i = res.labels.length - 1, ex = B.explain(res); last = res; lastEx = ex;
-    updateDur(res);
+  function update(res, idx) {
+    var i = idx == null ? res.labels.length - 1 : idx, ex = B.explain(res, i); last = res; lastEx = ex;
+    updateDur(res, i);
     B.KEYS.forEach(function (k) {
       var e = els[k], on = res.cfg[k].on, w = res.W[k][i];
       e.pct.textContent = on ? Math.round(w * 100) + '%' : '꺼짐'; e.bar.style.width = on ? Math.round(w * 100) + '%' : '0';
@@ -113,8 +113,8 @@
       e.fill();
     });
   }
-  function updateDur(res) {
-    var e = els.dur, D = res.dur; if (!e || !D) return;
+  function updateDur(res, i) {
+    var e = els.dur, D = B.durAt(res, i); if (!e || !D) return;
     e.pct.textContent = !D.on ? '꺼짐' : D.side ? (D.side > 0 ? '위 ' : '아래 ') + (D.tier ? D.tier + '티어' : '영향없음') : '-';
     e.pct.style.minWidth = '76px'; e.bar.parentNode.style.width = '44px'; e.bar.style.width = D.on ? Math.round(D.str * 100) + '%' : '0'; e.view(); e.fill();
   }

@@ -109,6 +109,17 @@
   }
   function fmt(t) { var d = new Date(t * 1000); return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
 
+  // 상태 카드·원 그래프·오른쪽 칸을 봉 i 시점 값으로 채운다 (세로선을 옮기면 그 시점, 아니면 최신)
+  function showAt(res, i) {
+    var L = B.LABELS, k0 = res.labels[i], top = B.KEYS.filter(function (k) { return res.cfg[k].on; }).sort(function (a, b) { return res.W[b][i] - res.W[a][i]; }).slice(0, 3);
+    var s = $('state'); s.style.borderLeftColor = L[k0].color;
+    s.innerHTML = '<canvas id="pie" width="96" height="96"></canvas><h2 style="color:' + L[k0].color + '">' + L[k0].name + '</h2><p>' + L[k0].guide + '</p><p>' +
+      top.map(function (k) { return L[k].name + ' ' + Math.round(res.W[k][i] * 100) + '%'; }).join(' · ') + '</p>' +
+      (curT == null || i === data.t.length - 1 ? '' : '<p style="color:#5b9dff">▮ 세로선 시점 ' + fmt(data.t[i]) + '</p>');
+    JunoCards.pie($('pie'), res, i);
+    JunoCards.update(res, i);
+  }
+
   function draw() {
     if (!data) return; var d = data, res = B.analyse(d, JunoCards.cfg()), N = d.c.length, i = N - 1, L = B.LABELS;
     candle.setData(d.t.map(function (t, k) { return { time: t, open: d.o[k], high: d.h[k], low: d.l[k], close: d.c[k] }; }));
@@ -143,26 +154,21 @@
       if (PAN[e.to] || ONE[e.to]) mk.push({ time: d.t[e.i], position: dn ? 'aboveBar' : 'belowBar', shape: dn ? 'arrowDown' : 'arrowUp', color: L[e.to].color, text: L[e.to].name });
       else if (ONE[e.from] || PAN[e.from]) mk.push({ time: d.t[e.i], position: (e.from === 'downOne' || e.from === 'panicSell') ? 'belowBar' : 'aboveBar', shape: 'circle', color: '#5b9dff', text: '끝' });
     });
-    candle.setMarkers(mk); lastRes = res; placeCur();
-    // 상태 카드
-    var k0 = res.labels[i], top = B.KEYS.filter(function (k) { return res.cfg[k].on; }).sort(function (a, b) { return res.W[b][i] - res.W[a][i]; }).slice(0, 3);
-    var s = $('state'); s.style.borderLeftColor = L[k0].color;
-    s.innerHTML = '<canvas id="pie" width="96" height="96"></canvas><h2 style="color:' + L[k0].color + '">' + L[k0].name + '</h2><p>' + L[k0].guide + '</p><p>' +
-      top.map(function (k) { return L[k].name + ' ' + Math.round(res.W[k][i] * 100) + '%'; }).join(' · ') + '</p>';
-    B.KEYS.length && JunoCards.pie($('pie'), res);
-    JunoCards.update(res);
+    candle.setMarkers(mk);
+    lastRes = res; shownI = -1; placeCur(); if (shownI === -1) showAt(res, i);
     $('log').innerHTML = '<b>최근 장세 변화</b>' + res.ev.slice(-14).reverse().map(function (e) {
       return '<div style="color:' + L[e.to].color + '">' + fmt(d.t[e.i]) + ' · ' + L[e.from].name + ' → ' + L[e.to].name + '</div>'; }).join('');
   }
 
   // ---- 세로선: 끌거나 차트를 눌러 옮기면 그 시점의 장세 비율을 보여 준다. 시점을 안 정하면 가장 최근 봉을 따라간다
-  var curT = null, lastRes = null, cur = $('cur'), bx = cur.querySelector('.bx');
+  var curT = null, shownI = -1, lastRes = null, cur = $('cur'), bx = cur.querySelector('.bx');
   function idxAt(t) { var d = data, lo = 0, hi = d.t.length - 1; while (lo < hi) { var m = (lo + hi) >> 1; if (d.t[m] < t) lo = m + 1; else hi = m; } return lo > 0 && Math.abs(d.t[lo - 1] - t) <= Math.abs(d.t[lo] - t) ? lo - 1 : lo; }
   function placeCur() {
     if (!data || !lastRes || !$('curOn').checked) { cur.style.display = 'none'; return; }
     var i = curT == null ? data.t.length - 1 : idxAt(curT), x = chart.timeScale().timeToCoordinate(data.t[i]), res = lastRes, L = B.LABELS, W = $('chart').clientWidth;
     if (x == null || x < 0 || x > W - 70) { cur.style.display = 'none'; return; }
     cur.style.display = 'block'; cur.style.left = Math.round(x) + 'px';
+    if (i !== shownI) { shownI = i; showAt(res, i); }
     var k0 = res.labels[i], rows = B.KEYS.map(function (k) { return [k, res.W[k][i]]; }).filter(function (r) { return res.cfg[r[0]].on; }).sort(function (a, b) { return b[1] - a[1]; });
     bx.className = 'bx' + (x > W - 230 ? ' l' : '');
     bx.innerHTML = '<span class="t">' + fmt(data.t[i]) + (curT == null ? ' · 최신' : '') + ' · ' + Math.round(data.c[i]) + '</span><h4 style="color:' + L[k0].color + '">' + L[k0].name + '</h4>' +
@@ -183,7 +189,7 @@
     hd.addEventListener('dblclick', function () { curT = null; placeCur(); });            // 두 번 누르면 다시 최신을 따라감
     chart.subscribeClick(function (p) { if (p && p.time && data) { curT = data.t[idxAt(p.time)]; placeCur(); } });
     chart.timeScale().subscribeVisibleTimeRangeChange(placeCur);
-    $('curOn').addEventListener('change', placeCur);
+    $('curOn').addEventListener('change', function () { shownI = -1; placeCur(); if (shownI === -1 && lastRes) showAt(lastRes, data.t.length - 1); });
   })();
   JunoCards.init($('cardsHost'), draw);
   ['vol', 'rsi', 'rsip', 'strip', 'vb', 'vl', 'vs', 'vm', 'ma'].forEach(function (id) { $(id).addEventListener('change', draw); });
