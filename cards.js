@@ -48,8 +48,10 @@
     f: [NUM('len', '추세 길이', '봉'), NUM('smooth', '평활', '봉'), NUM('mult', '폭', '', 0.1), NUM('ss', '색 영향 세기', '% (0이면 색은 무시)', 10),
       { k: 'dist', t: 'bool', pre: '가격과 중앙선의 거리(%)도 반영 — 색 영향과 곱해져요' }, NUM('dmin', '거리가 변동성의', '배 이하면 영향 없음', 0.05), NUM('dmax', '거리가 변동성의', '배 이상이면 최대 세기', 0.05),
       { k: '_h', t: 'h', pre: '보라일 때·선 아래일 때 각 장세 점수에 더할 % (마이너스는 줄이기)' }].concat(DUR_KEYS.map(function (x) { return NUM('b_' + x[0], x[1], '%', 5); })) };
-  CARDS.vrb = { desc: '급락한 뒤 V자로 되돌리고 그 위에서 버티면 하락 원웨이·패닉셀 점수를 낮춰요(미국 주식처럼 저점 반등이 잦은 종목용). 급등 뒤 되돌림은 반대쪽(상승 원웨이·패닉바이)에 같은 방식으로 적용돼요.',
-    f: [NUM('lh', '최근', '시간의 고점→저점을 봄'), NUM('mn', '그 하락 폭이 변동성의', '배 이상일 때만 판단', 0.25), NUM('rt', '그 하락의', '% 이상을 되돌리면', 5), NUM('hh', '그 위에서', '시간 넘게 버티면', 0.5), NUM('cut', '점수를', '% 낮추기', 5)] };
+  CARDS.vrb = { desc: '급락한 뒤 V자로 되돌릴수록(되돌림이 클수록 세게) 하락 원웨이·패닉셀·하락장 점수를 낮추고 상승장·패닉바이 점수를 올려요. 저점에 거래량이 터지거나 긴 아래꼬리가 있고 빨리 올라올수록 더 세게 반영해요. 다시 내려가면 바로 줄어요(미국 주식처럼 저점 반등이 잦은 종목용). 급등 뒤 되돌림은 반대쪽(상승 원웨이·패닉바이)에 같은 방식으로 적용돼요.',
+    f: [NUM('lh', '최근', '시간의 고점→저점을 봄'), NUM('mn', '그 하락 폭이 변동성의', '배 이상일 때만 판단', 0.25), NUM('t1', '되돌림이 하락의', '%부터 반영 시작', 5), NUM('t3', '', '%에서 최대로 반영', 5), NUM('fh', '저점에서', '시간 안에 올라오면 빠른 반등으로 +25%', 1),
+      NUM('vv', '저점 확인: 거래량이 평균의', '배 이상이거나', 0.25), NUM('wk', '아래꼬리가 봉 길이의', '(0.5 = 50%) 이상이면', 0.05), NUM('cf', '세기', '% 더하기', 5), NUM('hh', '저점 뒤', '시간에 걸쳐 서서히 반영', 0.25),
+      NUM('cut', '하락 원웨이·패닉셀 점수를', '% 낮추기', 5), NUM('cutd', '하락장 점수를', '% 낮추기', 5), NUM('lift', '상승장·패닉바이 점수를', '% 올리기', 5)] };
   CARDS.box = { desc: '같은 가격대가 이어지는 횡보를 "박스"로 잡아요. 박스가 이어진 시간으로 티어를 매기고(거래량이 낮으면 한 칸 위), 그 세기만큼 횡보장 점수를 키우고 원웨이·패닉 점수를 낮춰요. 큰 하락(상승) 뒤의 횡보는 간보기 단계라서 그쪽 방향은 덜 낮춰요.',
     f: [NUM('lh', '박스 시작: 최근', '시간 고저폭이'), NUM('bw', '변동성의', '배 이하', 0.1), NUM('mg', '끝: 종가가 박스 밖으로 변동성의', '배 넘게 나가면', 0.05),
       { k: 'vol', t: 'bool', pre: '거래량도 봄: 낮으면 티어 한 칸 위, 보통 이상이면 한 칸 아래' }, NUM('vh', '거래량: 최근', '시간 평균을'), NUM('vd', '', '일 평균과 비교'), NUM('vlow', '비율이', '이하면 낮음', 0.05),
@@ -63,7 +65,7 @@
     try {
       var s = localStorage.getItem(skey()), o;
       if (s) return B.merge(JSON.parse(s));
-      if (sym && sym.indexOf('-') < 0) { o = B.merge(null); o.vrb.rt = 50; o.vrb.hh = 1; o.vrb.cut = 70; return o; }
+      if (sym && sym.indexOf('-') < 0) { o = B.merge(null); o.vrb.t1 = 25; o.vrb.t3 = 55; o.vrb.cut = 40; o.vrb.cutd = 40; o.vrb.lift = 25; return o; }
       s = localStorage.getItem(KEY);
       if (s) return B.merge(JSON.parse(s));
       s = localStorage.getItem('junobot.cfg.v2');          // v2(%)로 저장된 설정은 BTC 평균 변동성 3.4%로 나눠 배수로 옮긴다
@@ -178,7 +180,7 @@
   }
   function updateVrb(res, i) {
     var e = els.vrb, R = B.vrbAt(res, i); if (!e) return;
-    e.pct.textContent = !R.on ? '꺼짐' : R.mdn < 1 ? '급락 후 반등 ' + Math.round(R.rdn * 100) + '%' : R.mup < 1 ? '급등 후 되돌림 ' + Math.round(R.rup * 100) + '%' : '해당 없음';
+    e.pct.textContent = !R.on ? '꺼짐' : R.sdn > 0 ? '급락 후 반등 ' + Math.round(R.rdn * 100) + '% · 세기 ' + Math.round(R.sdn * 100) + '%' : R.sup > 0 ? '급등 후 되돌림 ' + Math.round(R.rup * 100) + '% · 세기 ' + Math.round(R.sup * 100) + '%' : '해당 없음';
     e.pct.style.minWidth = '0'; e.pct.style.fontSize = '12px'; e.bar.parentNode.style.display = 'none'; e.view(); e.fill();
   }
   // 영향 표: 가로 = 7개 장세, 세로 = 영향. 1.00보다 크면 점수를 키우고(초록), 작으면 줄인다(주황). 맨 아래가 전부 곱한 값

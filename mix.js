@@ -24,7 +24,7 @@
     vwb: { on: true, open: false, len: 24, smooth: 14, mult: 1, ss: 100, dist: true, dmin: 0.15, dmax: 1.2,
       b_panicSell: 5, b_downOne: 12, b_down: 15, b_range: 0, b_up: -12, b_upOne: -15, b_panicBuy: 0 },
     // V자 반등: 최근 lh시간 고점→저점 하락(변동성 mn배 이상)을 가격이 rt% 이상 되돌리고 hh시간 넘게 그 위에서 버티면, 하락 원웨이·패닉셀 점수를 cut% 낮춘다(위로 급등했다가 되돌리는 쪽은 반대로)
-    vrb: { on: true, open: false, lh: 24, mn: 1, rt: 60, hh: 2, cut: 60 },
+    vrb: { on: true, open: false, lh: 24, mn: 1, t1: 30, t3: 65, fh: 6, vv: 2, wk: 0.5, cf: 0, hh: 0.5, cut: 20, cutd: 25, lift: 15 },
     // 횡보 박스: 최근 lh시간 고저폭이 변동성의 bw배 이하면 그 고점~저점을 박스로 잡고, 종가가 박스 밖 mg배 이상 나가면 끝낸다. 박스가 이어진 시간으로 티어(1·2·3)를 매기고(거래량이 낮으면 한 칸 위, 아니면 한 칸 아래),
     // 그 세기만큼 횡보장 점수를 br% 키우고 원웨이·패닉 점수를 bo% 낮춘다. 큰 하락(하락 원웨이 때 고점→저점 하락이 변동성의 pdm배 이상이었고, 그 뒤 pdh시간 이내이며 가격이 그 하락폭의 rc%까지 못 돌아옴) 뒤의 횡보는 '간보기'라서 하락 쪽은 bp%만 낮춘다(상승 뒤는 반대).
     box: { on: true, open: false, lh: 24, bw: 0.5, mg: 0.25, vol: true, vh: 12, vd: 30, vlow: 0.7, h1: 48, h2: 24, h3: 12, s1: 100, s2: 60, s3: 30, br: 30, bo: 20, pd: true, pdh: 504, rc: 60, pdm: 3, bp: 50 },
@@ -64,19 +64,44 @@
     return out;
   }
   // ---- V자 반등 감지: 방향별(down=급락 뒤 반등, up=급등 뒤 되돌림) 되돌림 비율과 버틴 시간
+  // ---- V자 반등(개선): 급락 뒤 반등의 "세기" s(0~1)를 봉마다 계산한다. 되돌림이 t1%에서 0, t3%에서 1로 부드럽게 커지고(그 위에서 버티지 못하고 다시 내려가면 바로 줄어든다),
+  //      저점에서 빨리 올라왔거나(fh시간 안) 저점에 거래량이 터졌거나 긴 아래꼬리가 있으면 cf% 더 키운다. 저점 뒤 hh시간에 걸쳐 서서히 반영한다
+  //      영향: 하락 원웨이·패닉셀 −cut%·s, 하락장 −cutd%·s, 상승장·패닉바이 +lift%·s (급등 뒤 되돌림은 반대로)
   function vrebound(d, P, base) {
-    var N = d.c.length, bph = N > 1 ? 3600 / (d.t[1] - d.t[0]) : 12, nl = Math.max(2, Math.round(P.lh * bph)), hb = Math.max(1, Math.round(P.hh * bph)), i, k,
-        out = { dn: new Array(N), up: new Array(N), rdn: new Array(N), rup: new Array(N), hdn: new Array(N), hup: new Array(N), mdn: new Array(N), mup: new Array(N) }, cd = 0, cu = 0;
+    var N = d.c.length, bph = N > 1 ? 3600 / (d.t[1] - d.t[0]) : 12, nl = Math.max(2, Math.round(P.lh * bph)), hb = Math.max(0.01, P.hh * bph), fb = Math.round(P.fh * bph), i, k,
+        out = { dn: new Array(N), up: new Array(N), rdn: new Array(N), rup: new Array(N), hdn: new Array(N), hup: new Array(N), sdn: new Array(N), sup: new Array(N), cdn: new Array(N), cup: new Array(N),
+                mdn: new Array(N), mup: new Array(N), ddn: new Array(N), dup: new Array(N), ldn: new Array(N), lup: new Array(N) }, t1 = P.t1 / 100, t3 = Math.max(P.t3 / 100, t1 + 0.01);
+    function conf(lk, up) {         // 저점(고점) 확인: 거래량이 터졌는지, 꼬리가 긴지
+      var vv = 0, wk = 0, kk, rg, m;
+      for (kk = Math.max(0, lk - 1); kk <= Math.min(N - 1, lk + 1); kk++) { if (base.vl[kk] > 0) vv = Math.max(vv, d.v[kk] / base.vl[kk]); rg = d.h[kk] - d.l[kk]; if (rg > 0) wk = Math.max(wk, up ? (d.h[kk] - Math.max(d.o[kk], d.c[kk])) / rg : (Math.min(d.o[kk], d.c[kk]) - d.l[kk]) / rg); }
+      return vv >= P.vv || wk >= P.wk;
+    }
     for (i = 0; i < N; i++) {
-      var hi = -1e18, hk = i, lo = 1e18, lk = i, rd = 0, ru = 0, vp = base.vol[i];
+      var hi = -1e18, hk = i, lo = 1e18, lk = i, rd = 0, ru = 0, vp = base.vol[i], sd = 0, su = 0, cd = false, cu = false;
       for (k = Math.max(0, i - nl + 1); k <= i; k++) { if (d.h[k] >= hi) { hi = d.h[k]; hk = k; } if (d.l[k] <= lo) { lo = d.l[k]; lk = k; } }
-      // 급락 뒤 반등: 고점 뒤에 저점이 나오고, 그 하락이 변동성의 mn배 이상
-      if (lk > hk && (hi - lo) / d.c[i] * 100 / vp >= P.mn) rd = (d.c[i] - lo) / (hi - lo);
-      // 급등 뒤 되돌림: 저점 뒤에 고점이 나오고, 그 상승이 변동성의 mn배 이상
-      if (hk > lk && (hi - lo) / d.c[i] * 100 / vp >= P.mn) ru = (hi - d.c[i]) / (hi - lo);
-      cd = rd >= P.rt / 100 ? cd + 1 : 0; cu = ru >= P.rt / 100 ? cu + 1 : 0;
-      out.rdn[i] = rd; out.rup[i] = ru; out.hdn[i] = cd / bph; out.hup[i] = cu / bph;
-      out.mdn[i] = cd >= hb ? Math.max(0, 1 - P.cut / 100) : 1; out.mup[i] = cu >= hb ? Math.max(0, 1 - P.cut / 100) : 1;
+      if (lk > hk && (hi - lo) / d.c[i] * 100 / vp >= P.mn) {        // 급락 뒤 반등
+        rd = (d.c[i] - lo) / (hi - lo);
+        if (rd > t1) {
+          sd = Math.min(1, (rd - t1) / (t3 - t1));
+          if (i - lk <= fb) sd = Math.min(1, sd * 1.25);                       // 저점에서 빨리 올라옴
+          cd = conf(lk, false); if (cd) sd = Math.min(1, sd * (1 + P.cf / 100));
+          sd *= Math.min(1, (i - lk) / hb);
+        }
+      }
+      if (hk > lk && (hi - lo) / d.c[i] * 100 / vp >= P.mn) {        // 급등 뒤 되돌림
+        ru = (hi - d.c[i]) / (hi - lo);
+        if (ru > t1) {
+          su = Math.min(1, (ru - t1) / (t3 - t1));
+          if (i - hk <= fb) su = Math.min(1, su * 1.25);
+          cu = conf(hk, true); if (cu) su = Math.min(1, su * (1 + P.cf / 100));
+          su *= Math.min(1, (i - hk) / hb);
+        }
+      }
+      out.rdn[i] = rd; out.rup[i] = ru; out.sdn[i] = sd; out.sup[i] = su; out.cdn[i] = cd; out.cup[i] = cu;
+      out.hdn[i] = sd > 0 ? (i - lk) / bph : 0; out.hup[i] = su > 0 ? (i - hk) / bph : 0;
+      out.mdn[i] = 1 - P.cut / 100 * sd; out.mup[i] = 1 - P.cut / 100 * su;           // 하락 원웨이·패닉셀 / 상승 원웨이·패닉바이
+      out.ddn[i] = 1 - P.cutd / 100 * sd; out.dup[i] = 1 - P.cutd / 100 * su;         // 하락장 / 상승장
+      out.ldn[i] = 1 + P.lift / 100 * sd; out.lup[i] = 1 + P.lift / 100 * su;         // 반등 쪽(상승장·패닉바이 / 하락장·패닉셀)을 키움
     }
     return out;
   }
@@ -336,7 +361,7 @@
     row('밴드 중앙선 거리', c.vwb.on && c.vwb.dist, V.distM);
     row('횡보 박스', c.box.on, boxAt(res, j).mult);
     if (res.ln) row('내 선', c.lines.on, res.ln.mu[j]);
-    var vm = {}; KEYS.forEach(function (k) { vm[k] = 1; }); if (R.on) { vm.panicSell = R.mdn; vm.downOne = R.mdn; vm.panicBuy = R.mup; vm.upOne = R.mup; }
+    var vm = {}; KEYS.forEach(function (k) { vm[k] = 1; }); if (R.on) { vm.panicSell = R.mdn * R.lup; vm.downOne = R.mdn; vm.down = R.ddn * R.lup; vm.up = R.dup * R.ldn; vm.panicBuy = R.mup * R.ldn; vm.upOne = R.mup; }
     row('V자 반등', R.on, vm);
     return { rows: rows, total: tot };
   }
@@ -346,7 +371,7 @@
   }
   function vrbAt(res, j) {
     var v = res.vr, P = res.cfg.vrb; if (!v) return { on: false };
-    return { on: true, rdn: v.rdn[j], rup: v.rup[j], hdn: v.hdn[j], hup: v.hup[j], mdn: v.mdn[j], mup: v.mup[j], P: P };
+    return { on: true, rdn: v.rdn[j], rup: v.rup[j], hdn: v.hdn[j], hup: v.hup[j], mdn: v.mdn[j], mup: v.mup[j], ddn: v.ddn[j], dup: v.dup[j], ldn: v.ldn[j], lup: v.lup[j], sdn: v.sdn[j], sup: v.sup[j], cdn: v.cdn[j], cup: v.cup[j], P: P };
   }
   function vwbAt(res, j) { var r = vwbMult(res.cfg.vwb, res.vb, res.dd, j, res.base.vol); r.distX = r.dist / res.base.vol[j]; r.on = res.cfg.vwb.on; return r; }
   function analyse(d, cfgIn) {
@@ -391,7 +416,10 @@
     var ln = cfg.lines.on ? lineCalc(d, cfg.lines, base) : null;
     if (ln) for (i = 0; i < N; i++) KEYS.forEach(function (x) { S[x][i] *= ln.mu[i][x]; });
     var vr = cfg.vrb.on ? vrebound(d, cfg.vrb, base) : null;
-    if (vr) for (i = 0; i < N; i++) { S.panicSell[i] *= vr.mdn[i]; S.downOne[i] *= vr.mdn[i]; S.panicBuy[i] *= vr.mup[i]; S.upOne[i] *= vr.mup[i]; }
+    if (vr) for (i = 0; i < N; i++) {
+      S.panicSell[i] *= vr.mdn[i] * vr.lup[i]; S.downOne[i] *= vr.mdn[i]; S.down[i] *= vr.ddn[i] * vr.lup[i];                   // 급락 뒤 반등(dn): 하락 쪽 −, 반등 쪽 +  / 급등 뒤 되돌림(up): 반대
+      S.panicBuy[i] *= vr.mup[i] * vr.ldn[i]; S.upOne[i] *= vr.mup[i]; S.up[i] *= vr.dup[i] * vr.ldn[i];
+    }
     // 비율로 바꾸기: 켜진 칸만, 점수+0.03 을 합 1로. 그다음 EMA로 부드럽게
     var W = {}, prev = null, cm = cfg.common, UPF = { up: 1, upOne: 1 }, DNF = { down: 1, downOne: 1, panicSell: 1 },
         al = function (n) { return n > 1 ? 2 / (n + 1) : 1; }, alpha = {};
@@ -504,10 +532,10 @@
     var R = vrbAt(res, i), cr = c.vrb;
     if (!R.on) o.vrb = [{ t: '꺼져 있어서 점수에 반영되지 않아요', ok: false }];
     else {
-      o.vrb = [{ t: '급락 뒤 반등: ' + cr.lh + '시간 고점→저점을 ' + Math.round(R.rdn * 100) + '% 되돌림 (기준 ' + cr.rt + '%), 그 위에서 ' + f1(R.hdn) + '시간 (기준 ' + cr.hh + '시간)', ok: R.mdn < 1 },
-        { t: '급등 뒤 되돌림: ' + Math.round(R.rup * 100) + '% 되돌림, ' + f1(R.hup) + '시간 버팀', ok: R.mup < 1 }];
-      if (R.mdn < 1) o.vrb.push({ t: '→ 하락 원웨이·패닉셀 ×' + (Math.round(R.mdn * 100) / 100), ok: true });
-      if (R.mup < 1) o.vrb.push({ t: '→ 상승 원웨이·패닉바이 ×' + (Math.round(R.mup * 100) / 100), ok: true });
+      o.vrb = [{ t: '급락 뒤 반등: ' + cr.lh + '시간 고점→저점을 ' + Math.round(R.rdn * 100) + '% 되돌림 (' + cr.t1 + '%부터 반영, ' + cr.t3 + '%에서 최대) → 세기 ' + Math.round(R.sdn * 100) + '%' + (R.sdn > 0 ? ' · 저점 뒤 ' + f1(R.hdn) + '시간' + (R.cdn ? ' · 저점에 거래량/긴 꼬리 확인(+' + cr.cf + '%)' : '') : ''), ok: R.sdn > 0 },
+        { t: '급등 뒤 되돌림: ' + Math.round(R.rup * 100) + '% 되돌림 → 세기 ' + Math.round(R.sup * 100) + '%', ok: R.sup > 0 }];
+      if (R.sdn > 0) o.vrb.push({ t: '→ 하락 원웨이·패닉셀 ×' + (Math.round(R.mdn * 100) / 100) + ' · 하락장 ×' + (Math.round(R.ddn * 100) / 100) + ' · 상승장·패닉바이 ×' + (Math.round(R.ldn * 100) / 100), ok: true });
+      if (R.sup > 0) o.vrb.push({ t: '→ 상승 원웨이·패닉바이 ×' + (Math.round(R.mup * 100) / 100) + ' · 상승장 ×' + (Math.round(R.dup * 100) / 100) + ' · 하락장·패닉셀 ×' + (Math.round(R.lup * 100) / 100), ok: true });
       o.vrb.push({ t: '(하락 폭이 변동성의 ' + cr.mn + '배 이상일 때만 판단)', ok: false });
     }
     return o;
