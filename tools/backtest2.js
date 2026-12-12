@@ -15,7 +15,7 @@ var R2 = {
   knn: null,           // 머신러닝 kNN 필터: null=끔, {N,K,addon,...}=신호 방향이 진입 방향과 같을 때만 진입(tools/indicators.js)
   hull: null,          // 헐 이동평균 밴드 필터: null=끔, {typ,len,shift}=방향이 진입 방향과 같을 때만 진입
   rsi: null,           // RSI 범위 필터: {p:14, sMin,sMax: 숏 진입 허용 RSI 범위, lMin,lMax: 롱 진입 허용 범위}. 예) 이미 과매도(<30)면 숏 금지 = {sMin:30}
-  rsiExit: null,       // RSI 청산: {p:14, short:30, long:70, win:true, rest:청산 뒤 쉬는 시간} 숏은 RSI가 short 이하, 롱은 long 이상이 되면 종가에 청산(win=true면 이익 중일 때만)
+  rsiExit: null,       // RSI 청산: {p:14, short:30, long:70, win:true, rest:청산 뒤 쉬는 시간, recover:RSI 복귀값(숏 청산 뒤엔 RSI≥recover가 될 때까지, 롱 청산 뒤엔 RSI≤100−recover까지 같은 방향 진입 금지), maxH:그 금지의 최대 시간, both:true면 양방향 금지} 숏은 RSI가 short 이하, 롱은 long 이상이 되면 종가에 청산(win=true면 이익 중일 때만)
   rsiAdd: null,        // RSI 추가 매수 제한: {p:14, short:30, long:70} 숏은 RSI<short, 롱은 RSI>long 이면 추가 매수 안 함
   conf: 1,             // 장세가 반대로 나온 봉이 연속 conf개면 청산
   be: 0, trail: null,  // be: 최대이익이 이 % 넘으면 손절을 본전으로 / trail: [시작%, 돌려줄 비율]
@@ -24,7 +24,7 @@ var R2 = {
   allow: { down: -1, downOne: -1, up: 1, upOne: 1 }
 };
 function run2(d, inst, R) {
-  var res = B.analyse(d, B.defaults()), N = d.c.length, bph = 3600 / (d.t[1] - d.t[0]), lev = R.lev[inst] || 2, mas = res.mas, trades = [], pos = null, pnl = 0, peak = 0, dd = 0, lastLoss = false, restUntil = 0, loss = 0;
+  var res = B.analyse(d, B.defaults()), N = d.c.length, bph = 3600 / (d.t[1] - d.t[0]), lev = R.lev[inst] || 2, mas = res.mas, trades = [], pos = null, pnl = 0, blk = null, peak = 0, dd = 0, lastLoss = false, restUntil = 0, loss = 0;
   var ext = {}, kp = Math.round(R.pvh * bph); ['직전고점', '직전저점'].forEach(function (nm) {   // 직전 고점/저점: 좌우 pvh시간 중 최고(최저)인 스윙, 오른쪽 확인이 끝난 뒤부터, pvmax시간 안의 것만
     var a = new Array(N), cur = null, at = -1, hi = nm === '직전고점', j, q;
     for (j = 0; j < N; j++) {
@@ -60,7 +60,7 @@ function run2(d, inst, R) {
       if (R.be && pos.mfe >= R.be) pos.stop = pos.side > 0 ? Math.max(pos.stop, pos.avg * 1.0008) : Math.min(pos.stop, pos.avg * 0.9992);   // 본전 이동
       if (R.trail && pos.mfe >= R.trail[0]) { var tp = pos.avg * (1 + pos.side * pos.mfe * (1 - R.trail[1]) / 100 / lev); pos.stop = pos.side > 0 ? Math.max(pos.stop, tp) : Math.min(pos.stop, tp); }   // 최대 이익의 일부만 돌려주는 추적 손절
       if (pos.side > 0 ? d.l[i] <= pos.stop : d.h[i] >= pos.stop) { close(i, pos.stop, '손절'); continue; }
-      if (R.rsiExit && RX[i] != null && pos.side * (d.c[i] / pos.avg - 1) > (R.rsiExit.win ? 0 : -1) && (pos.side < 0 ? RX[i] <= R.rsiExit.short : RX[i] >= R.rsiExit.long)) { close(i, d.c[i], 'RSI'); if (R.rsiExit.rest) restUntil = Math.max(restUntil, i + R.rsiExit.rest * bph); continue; }
+      if (R.rsiExit && RX[i] != null && pos.side * (d.c[i] / pos.avg - 1) > (R.rsiExit.win ? 0 : -1) && (pos.side < 0 ? RX[i] <= R.rsiExit.short : RX[i] >= R.rsiExit.long)) { var pos0side = pos.side; close(i, d.c[i], 'RSI'); if (R.rsiExit.rest) restUntil = Math.max(restUntil, i + R.rsiExit.rest * bph); if (R.rsiExit.recover) blk = { side: pos0side, until: i + (R.rsiExit.maxH || 9999) * bph }; continue; }
       if (pos.n <= R.adds.length && !(R.rsiAdd && RA[i] != null && (pos.side < 0 ? RA[i] < R.rsiAdd.short : RA[i] > R.rsiAdd.long))) {                         // 추가 매수: 숏=위의 다음 이평선, 롱=아래의 다음 이평선 또는 패닉셀
         var trig = null;
         R.levels.forEach(function (nm) { var a = lvl(nm); if (!a || a[i] == null) return; var L = a[i]; if (pos.side < 0 ? (L > pos.lastP && d.h[i] >= L) : (L < pos.lastP && d.l[i] <= L)) if (trig === null || (pos.side < 0 ? L < trig : L > trig)) trig = L; });
@@ -73,9 +73,12 @@ function run2(d, inst, R) {
       if ((i - pos.i0) / bph >= R.maxH) { close(i, d.c[i], '시간'); continue; }
       continue;
     }
-    if (i < restUntil) continue;
+    if (blk && i > blk.until) blk = null;
+    if (blk && RX[i] != null && (blk.side < 0 ? RX[i] >= R.rsiExit.recover : RX[i] <= 100 - R.rsiExit.recover)) blk = null;
+    if (i < restUntil || (blk && R.rsiExit.both)) continue;
     for (var md = 0; md < 2 && !pos; md++) {     // md 0: 추세 방향 진입, md 1: 반등 롱(직전 저점 + 거래량)
       var bnc = md === 1;
+      if (blk && !R.rsiExit.both && (bnc ? 1 : R.allow[lab]) === blk.side) continue;
       if (bnc ? R.bounce.indexOf(lab) < 0 : R.allow[lab] === undefined) continue;
       var side = bnc ? 1 : R.allow[lab], k = Math.round(R.from * bph), best = null;
       (bnc ? ['직전저점'] : R.entryLevels).forEach(function (nm) {
