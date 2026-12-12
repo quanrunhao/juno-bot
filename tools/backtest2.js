@@ -14,6 +14,7 @@ var R2 = {
   bounce: [], bounceVol: 2, bounceExit: ['downOne'],   // 반등 롱: 이 장세들에서 직전 저점에 닿고 거래량이 bounceVol배↑일 때만 롱. 장세 반대 청산은 bounceExit 장세에서만
   knn: null,           // 머신러닝 kNN 필터: null=끔, {N,K,addon,...}=신호 방향이 진입 방향과 같을 때만 진입(tools/indicators.js)
   hull: null,          // 헐 이동평균 밴드 필터: null=끔, {typ,len,shift}=방향이 진입 방향과 같을 때만 진입
+  rsi: null,           // RSI 범위 필터: {p:14, sMin,sMax: 숏 진입 허용 RSI 범위, lMin,lMax: 롱 진입 허용 범위}. 예) 이미 과매도(<30)면 숏 금지 = {sMin:30}
   conf: 1,             // 장세가 반대로 나온 봉이 연속 conf개면 청산
   be: 0, trail: null,  // be: 최대이익이 이 % 넘으면 손절을 본전으로 / trail: [시작%, 돌려줄 비율]
   keepWin: 0,          // 최대이익이 이 % 넘은 거래는 장세 반대로 자르지 않음(손절·목표·추적으로만)
@@ -30,6 +31,7 @@ function run2(d, inst, R) {
     }
     ext[nm] = a;
   });
+  var RS = R.rsi ? B.rsi(d.c, R.rsi.p || 14) : null;
   var HB = R.hull ? IND.hullBand(d, R.hull) : null;
   var KN = R.knn ? IND.knn(d, R.knn) : null;
   ext['VWMA100'] = B.vwma(d.c, d.v, 100);   // 거래량 가중 이동평균 100선(그 봉 단위)
@@ -82,7 +84,8 @@ function run2(d, inst, R) {
       });
       if (!best) continue;
       if (KN && KN.sig[i] !== side) continue;
-      if (HB && HB.dir[i] !== side) continue;     // kNN 신호가 진입 방향과 같을 때만
+      if (HB && HB.dir[i] !== side) continue;
+      if (RS) { var rv = RS[i]; if (rv == null) continue; if (side < 0 ? (rv < (R.rsi.sMin == null ? -1 : R.rsi.sMin) || rv > (R.rsi.sMax == null ? 101 : R.rsi.sMax)) : (rv < (R.rsi.lMin == null ? -1 : R.rsi.lMin) || rv > (R.rsi.lMax == null ? 101 : R.rsi.lMax))) continue; }     // kNN 신호가 진입 방향과 같을 때만
       if (bnc ? true : (R.volMin && (!R.volSide || R.volSide === side))) {
         var VM = bnc ? R.bounceVol : R.volMin;     // 거래량이 확 나온 뒤에만 진입
         var kv = Math.max(1, Math.round(R.volH * bph)), kb = Math.round(R.volBase * bph), mx = 0, sm = 0, z;
