@@ -28,4 +28,25 @@ function knn(d, o) {
   }
   return { pred: pred, dir: dir, sig: sig };
 }
-module.exports = { knn: knn };
+// 헐 이동평균 밴드(Juno Chart와 같은 계산): 이동평균 ma 와 shift봉 전의 ma 를 비교해 방향(dir)을 정한다. ma > ma[shift] 면 +1, < 면 −1, 같으면 직전 유지. flip = 방향이 바뀐 봉(+1 상승 전환, −1 하락 전환).
+function wmaArr(a, len) {
+  var n = a.length, out = new Array(n).fill(null), den = len * (len + 1) / 2, i, j;
+  for (i = len - 1; i < n; i++) { var s = 0, ok = true; for (j = 0; j < len; j++) { var v = a[i - j]; if (v == null) { ok = false; break; } s += v * (len - j); } if (ok) out[i] = s / den; }
+  return out;
+}
+function smaArr(a, len) { var n = a.length, out = new Array(n).fill(null), i, j; for (i = len - 1; i < n; i++) { var s = 0, ok = true; for (j = 0; j < len; j++) { if (a[i - j] == null) { ok = false; break; } s += a[i - j]; } if (ok) out[i] = s / len; } return out; }
+function emaArr(a, len) { var n = a.length, out = new Array(n).fill(null), k = 2 / (len + 1), cur = null, i; for (i = 0; i < n; i++) { if (a[i] == null) continue; cur = cur === null ? a[i] : a[i] * k + cur * (1 - k); out[i] = cur; } return out; }
+function hullBand(d, o) {
+  o = Object.assign({ typ: 'HMA', len: 55, shift: 3 }, o || {});
+  var c = d.c, n = c.length, ma, i;
+  if (o.typ === 'HMA') { var w1 = wmaArr(c, Math.floor(o.len / 2)), w2 = wmaArr(c, o.len), raw = c.map(function (_, j) { return w1[j] == null || w2[j] == null ? null : 2 * w1[j] - w2[j]; }); ma = wmaArr(raw, Math.round(Math.sqrt(o.len))); }
+  else if (o.typ === 'EMA') ma = emaArr(c, o.len); else if (o.typ === 'WMA') ma = wmaArr(c, o.len); else ma = smaArr(c, o.len);
+  var sh = new Array(n).fill(null), dir = new Array(n).fill(0), flip = new Array(n).fill(0), cur = 0;
+  for (i = 0; i < n; i++) {
+    sh[i] = i >= o.shift ? ma[i - o.shift] : null;
+    if (ma[i] != null && sh[i] != null) { if (ma[i] > sh[i]) cur = 1; else if (ma[i] < sh[i]) cur = -1; }
+    dir[i] = cur; if (i > 0 && cur !== 0 && dir[i - 1] !== 0 && cur !== dir[i - 1]) flip[i] = cur;
+  }
+  return { ma: ma, sh: sh, dir: dir, flip: flip };
+}
+module.exports = { knn: knn, hullBand: hullBand };

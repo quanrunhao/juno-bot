@@ -13,6 +13,7 @@ var R2 = {
   volMin: 0, volH: 3, volBase: 72, volSide: 0,   // 거래량 확인: 최근 volH시간 최대 거래량 ÷ 그 앞 volBase시간 평균 ≥ volMin 이어야 진입. volSide: 1=롱만, -1=숏만, 0=둘 다
   bounce: [], bounceVol: 2, bounceExit: ['downOne'],   // 반등 롱: 이 장세들에서 직전 저점에 닿고 거래량이 bounceVol배↑일 때만 롱. 장세 반대 청산은 bounceExit 장세에서만
   knn: null,           // 머신러닝 kNN 필터: null=끔, {N,K,addon,...}=신호 방향이 진입 방향과 같을 때만 진입(tools/indicators.js)
+  hull: null,          // 헐 이동평균 밴드 필터: null=끔, {typ,len,shift}=방향이 진입 방향과 같을 때만 진입
   conf: 1,             // 장세가 반대로 나온 봉이 연속 conf개면 청산
   be: 0, trail: null,  // be: 최대이익이 이 % 넘으면 손절을 본전으로 / trail: [시작%, 돌려줄 비율]
   keepWin: 0,          // 최대이익이 이 % 넘은 거래는 장세 반대로 자르지 않음(손절·목표·추적으로만)
@@ -29,6 +30,7 @@ function run2(d, inst, R) {
     }
     ext[nm] = a;
   });
+  var HB = R.hull ? IND.hullBand(d, R.hull) : null;
   var KN = R.knn ? IND.knn(d, R.knn) : null;
   ext['VWMA100'] = B.vwma(d.c, d.v, 100);   // 거래량 가중 이동평균 100선(그 봉 단위)
   function lvl(nm) { if (ext[nm]) return ext[nm]; for (var k = 0; k < mas.length; k++) if (mas[k].name === nm) return mas[k].arr; return null; }
@@ -79,7 +81,8 @@ function run2(d, inst, R) {
         if (side > 0 && d.l[i] <= L * (1 + R.touch * v) && lo > L * (1 - R.touch * v) && near) best = best || { lv: nm, L: L };
       });
       if (!best) continue;
-      if (KN && KN.sig[i] !== side) continue;     // kNN 신호가 진입 방향과 같을 때만
+      if (KN && KN.sig[i] !== side) continue;
+      if (HB && HB.dir[i] !== side) continue;     // kNN 신호가 진입 방향과 같을 때만
       if (bnc ? true : (R.volMin && (!R.volSide || R.volSide === side))) {
         var VM = bnc ? R.bounceVol : R.volMin;     // 거래량이 확 나온 뒤에만 진입
         var kv = Math.max(1, Math.round(R.volH * bph)), kb = Math.round(R.volBase * bph), mx = 0, sm = 0, z;
