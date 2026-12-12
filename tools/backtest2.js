@@ -18,6 +18,7 @@ var R2 = {
   rsiExit: null,       // RSI 청산: {p:14, short:30, long:70, win:true, rest:청산 뒤 쉬는 시간, recover:RSI 복귀값(숏 청산 뒤엔 RSI≥recover가 될 때까지, 롱 청산 뒤엔 RSI≤100−recover까지 같은 방향 진입 금지), maxH:그 금지의 최대 시간, both:true면 양방향 금지} 숏은 RSI가 short 이하, 롱은 long 이상이 되면 종가에 청산(win=true면 이익 중일 때만)
   rsiAdd: null,        // RSI 추가 매수 제한: {p:14, short:30, long:70} 숏은 RSI<short, 롱은 RSI>long 이면 추가 매수 안 함
   bbLen: 20, bbK: 2, bbTarget: false,   // 볼린저: 진입 후보 이름 'BB상단'(숏용)·'BB하단'(롱용), bbTarget=true면 반대쪽 밴드가 목표
+  rangeBB: null,       // 횡보장 볼린저 반전: {tgt:'mid'|'opp', pad:0.3, minRR:1, reject:false}
   conf: 1,             // 장세가 반대로 나온 봉이 연속 conf개면 청산
   be: 0, trail: null,  // be: 최대이익이 이 % 넘으면 손절을 본전으로 / trail: [시작%, 돌려줄 비율]
   keepWin: 0,          // 최대이익이 이 % 넘은 거래는 장세 반대로 자르지 않음(손절·목표·추적으로만)
@@ -74,7 +75,7 @@ function run2(d, inst, R) {
         if (trig !== null) { var m = Math.min(pos.b * R.adds[pos.n - 1], R.cap - pos.m); if (m > 0) { fill(trig, m); pos.n++; pos.lastP = trig; setStop(i); if (pos.side < 0 ? d.h[i] >= pos.stop : d.l[i] <= pos.stop) { close(i, pos.stop, '손절'); continue; } } else pos.n = R.adds.length + 1; }
       }
       if (pos.side > 0 ? d.h[i] >= pos.tgt : d.l[i] <= pos.tgt) { close(i, pos.tgt, '목표'); continue; }
-      pos.opp = (pos.bounce ? R.bounceExit.indexOf(lab) >= 0 : (R.allow[lab] !== undefined && R.allow[lab] === -pos.side)) ? pos.opp + 1 : 0;
+      pos.opp = (pos.exitSet ? pos.exitSet.indexOf(lab) >= 0 : pos.bounce ? R.bounceExit.indexOf(lab) >= 0 : (R.allow[lab] !== undefined && R.allow[lab] === -pos.side)) ? pos.opp + 1 : 0;
       if (R.regimeExit && pos.opp >= R.conf && !(R.keepWin && pos.mfe >= R.keepWin)) { close(i, d.c[i], '장세반대'); continue; }
       if ((i - pos.i0) / bph >= R.maxH) { close(i, d.c[i], '시간'); continue; }
       continue;
@@ -82,6 +83,19 @@ function run2(d, inst, R) {
     if (blk && i > blk.until) blk = null;
     if (blk && RX[i] != null && (blk.side < 0 ? RX[i] >= R.rsiExit.recover : RX[i] <= 100 - R.rsiExit.recover)) blk = null;
     if (i < restUntil || (blk && R.rsiExit.both)) continue;
+    if (R.rangeBB && lab === 'range') {       // 횡보장 전용: 볼린저 상단 닿으면 숏, 하단 닿으면 롱, 목표 = 중심선(또는 반대 밴드), 손절 = 밴드 너머 pad×변동폭
+      var rb = R.rangeBB, bu = ext['BB상단'][i], bd = ext['BB하단'][i], v2 = res.base.vol[i] / 100;
+      if (bu != null && bd != null) {
+        var s2 = d.h[i] >= bu && (!rb.reject || d.c[i] < bu) ? -1 : d.l[i] <= bd && (!rb.reject || d.c[i] > bd) ? 1 : 0;
+        if (s2) {
+          var e2 = d.o[i + 1], tg2 = rb.tgt === 'opp' ? (s2 < 0 ? bd : bu) : (bu + bd) / 2, st2 = s2 < 0 ? Math.max(d.h[i], bu) * (1 + rb.pad * v2) : Math.min(d.l[i], bd) * (1 - rb.pad * v2), rk = Math.abs(st2 - e2) / e2;
+          if ((s2 < 0 ? tg2 < e2 : tg2 > e2) && rk >= 4 * R.fee && rk <= 0.1 && Math.abs(tg2 - e2) / Math.abs(st2 - e2) >= rb.minRR) {
+            pos = { side: s2, avg: e2, not: 0, m: 0, n: 99, b: R.base, lastP: e2, cost: 0, tgt: tg2, i0: i + 1, mfe: 0, opp: 0, bounce: false, rng: true, exitSet: s2 > 0 ? ['downOne', 'panicSell'] : ['upOne', 'panicBuy'] };
+            fill(e2, R.base); pos.stop = st2; continue;
+          }
+        }
+      }
+    }
     for (var md = 0; md < 2 && !pos; md++) {     // md 0: 추세 방향 진입, md 1: 반등 롱(직전 저점 + 거래량)
       var bnc = md === 1;
       if (blk && !R.rsiExit.both && (bnc ? 1 : R.allow[lab]) === blk.side) continue;
