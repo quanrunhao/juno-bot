@@ -1,11 +1,11 @@
 """OKX 무기한 스왑(BTC-USDT-SWAP 등)과 Bybit 무기한(QQQUSDT, SOXXUSDT 등, 이름에 "-"가 없는 것)의 봉을 과거까지 받아 data/ 에 CSV 로 저장한다. (백테스트·소거 실험용 데이터)
 사용: python3 scripts/fetch_candles.py [봉=15m] [일수=182] [종목,종목...=BTC-USDT-SWAP,ETH-USDT-SWAP]   예) ... 15m 182 QQQUSDT,SOXXUSDT
 이미 받은 파일이 있으면 이어서 합친다. 마감된 봉만 저장한다. 시세는 공개 API라 키가 필요 없다."""
-import csv, json, os, sys, time, urllib.parse, urllib.request
+import csv, json, os, sys, time, urllib.error, urllib.parse, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASE = os.environ.get('OKX_BASE', 'https://www.okx.com')
-BYBIT = os.environ.get('BYBIT_BASE', 'https://api.bybit.com')
+BYBIT_HOSTS = [os.environ['BYBIT_BASE']] if os.environ.get('BYBIT_BASE') else ['https://api.bybit.com', 'https://api.bytick.com', 'https://api.bybit.nl']   # 막히면 다음 주소로
 BY_IV = {'5m': '5', '15m': '15', '1H': '60', '4H': '240'}
 BAR_MS = {'5m': 300000, '15m': 900000, '1H': 3600000, '4H': 14400000}
 
@@ -47,19 +47,26 @@ def fetch_bybit(inst, bar, days):
         p = {'category': 'linear', 'symbol': inst, 'interval': BY_IV[bar], 'limit': 1000}
         if end is not None:
             p['end'] = end
-        url = BYBIT + '/v5/market/kline?' + urllib.parse.urlencode(p)
         data, err = None, ''
-        for k in range(5):
-            try:
-                r = urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0'}), timeout=20)
-                j = json.loads(r.read().decode('utf8'))
-                if j.get('retCode') == 0:
-                    data = j['result']['list']
-                    break
-                err = str(j.get('retMsg'))
-            except Exception as e:
-                err = type(e).__name__
-            time.sleep(1.5 * (k + 1))
+        for host in BYBIT_HOSTS:
+            url = host + '/v5/market/kline?' + urllib.parse.urlencode(p)
+            for k in range(3):
+                try:
+                    r = urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0'}), timeout=20)
+                    j = json.loads(r.read().decode('utf8'))
+                    if j.get('retCode') == 0:
+                        data = j['result']['list']
+                        break
+                    err = '%s retCode=%s %s' % (host, j.get('retCode'), j.get('retMsg'))
+                except urllib.error.HTTPError as e:
+                    err = '%s HTTP %s' % (host, e.code)
+                    if e.code in (403, 451):    # 지역 차단: 같은 주소로 다시 해도 소용없다
+                        break
+                except Exception as e:
+                    err = '%s %s' % (host, type(e).__name__)
+                time.sleep(1.5 * (k + 1))
+            if data is not None:
+                break
         if data is None:
             raise RuntimeError('Bybit 받기 실패: %s %s' % (inst, err))
         if not data:
@@ -126,8 +133,16 @@ def main():
     bar = sys.argv[1] if len(sys.argv) > 1 else '15m'
     days = int(sys.argv[2]) if len(sys.argv) > 2 else 182
     insts = (sys.argv[3] if len(sys.argv) > 3 else 'BTC-USDT-SWAP,ETH-USDT-SWAP').split(',')
+    bad = []
     for inst in insts:
-        fetch(inst, bar, days)
+        try:
+            fetch(inst, bar, days)
+        except Exception as e:      # 한 종목이 막혀도 나머지는 저장한다
+            print('실패: %s (%s)' % (inst, e))
+            bad.append(inst)
+    if bad:
+        print('받지 못한 종목: ' + ', '.join(bad))
+        sys.exit(1)
 
 
 if __name__ == '__main__':

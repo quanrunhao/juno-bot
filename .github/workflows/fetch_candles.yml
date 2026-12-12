@@ -32,6 +32,7 @@ jobs:
           INSTS: ${{ inputs.insts }}
         run: python3 scripts/fetch_candles.py "$BAR" "$DAYS" "$INSTS"
       - name: 저장
+        if: always()      # 일부 종목이 막혀도 받은 것은 저장
         run: |
           git config user.name "juno-bot"
           git config user.email "juno-bot@users.noreply.github.com"
