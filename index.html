@@ -49,6 +49,8 @@
       <span><label><input id="curOn" type="checkbox" checked> 세로선(그때의 장세 비율)</label></span>
       <span><label><input id="boxOn" type="checkbox" checked> 횡보 박스 선</label></span>
       <span><label><input id="trOn" type="checkbox" checked> 자동 추세선</label> 스윙 <input id="trLh" type="number" value="4" min="1" style="width:46px">시간</span>
+      <span><label><input id="ewOn" type="checkbox" checked> 엘리엇 파동(1~5)</label> 반전 <input id="ewK" type="number" value="0.8" step="0.1" min="0.1" style="width:52px">배 <span style="color:#8a90a0">(변동폭의 몇 배 되돌리면 방향 전환)</span></span>
+      <span id="ewInfo" style="display:block;width:100%;color:#8a90a0;font-size:12px"></span>
       <span id="trInfo" style="display:block;width:100%;color:#8a90a0;font-size:12px"></span>
       <span><label><input id="strip" type="checkbox" checked> 하단: 장세 비율 띠</label></span>
       <span><label><input id="ma" type="checkbox" checked> 이평선 보기</label> <b style="color:#ffeb3b">SMA 20</b> · <b style="color:#ff9800">50</b> · <b style="color:#f44336">200</b> · <b style="color:#fff">VWMA 100</b></span>
@@ -88,6 +90,7 @@
   chart.priceScale('rsi').applyOptions({ visible: false });
   function trSeries() { return chart.addLineSeries({ lineWidth: 2, lineStyle: 0, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }); }
   var trRes = trSeries(), trSup = trSeries(), trPV = null, trKey = '';
+  var ewS = chart.addLineSeries({ color: '#ffd54f', lineWidth: 1, lineStyle: 0, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }), ewZZ = null, ewKey = '';
   var boxHi = chart.addLineSeries({ color: '#9aa3b8', lineWidth: 1, lineStyle: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }), boxLo = chart.addLineSeries({ color: '#9aa3b8', lineWidth: 1, lineStyle: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
   var jaw = line('#2196f3'), teeth = line('#ef5350'), lips = line('#26a69a');
   var vwbS = chart.addLineSeries({ color: '#5cf0d7', lineWidth: 2, lineStyle: LightweightCharts.LineStyle.Dashed, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
@@ -124,19 +127,33 @@
     if (!$('trOn').checked || !d || d.c.length < 60) { trRes.setData([]); trSup.setData([]); info.textContent = ''; return; }
     var T = B.trendDefaults(); T.lh = Math.max(1, +$('trLh').value || 4);
     var key = d.t.length + ':' + d.t[0] + ':' + T.lh; if (trPV === null || trKey !== key) { trPV = B.trendPivots(d, T); trKey = key; }
-    var x = B.trendAt(d, trPV, res.base, i, T), last = d.t.length - 1, txt = [];
+    var x = B.trendAt(d, trPV, res.base, i, T), txt = [];
     [[x.res, trRes, '#ff7043'], [x.sup, trSup, '#26c6da']].forEach(function (a) {
       var ln = a[0], s = a[1];
       if (!ln) { s.setData([]); return; }
-      var e = ln.broken !== null ? ln.broken : last, col = ln.broken !== null ? '#6b7385' : a[2];
+      var e = ln.broken !== null ? ln.broken : i, col = ln.broken !== null ? '#6b7385' : a[2];
       s.applyOptions({ color: col, lineWidth: ln.touches >= 3 ? 3 : 2, lineStyle: ln.broken !== null ? 2 : 0 });
       s.setData([{ time: d.t[ln.i1], value: ln.p1 }, { time: d.t[e], value: ln.p1 + ln.slope * (e - ln.i1) }]);
       txt.push(B.trendText(ln));
     });
     info.textContent = txt.join('  /  ');
   }
+  // 엘리엇 파동: 세로선 시점까지의 스윙에서 규칙을 통과하는 최근 임펄스를 번호(1~5)로 표시한다. 0은 시작점
+  function drawWave(res, i) {
+    var d = data, info = $('ewInfo');
+    if (!$('ewOn').checked || !d || d.c.length < 60) { ewS.setData([]); ewS.setMarkers([]); info.textContent = ''; return; }
+    var K = Math.max(0.1, +$('ewK').value || 0.8), key = d.t.length + ':' + d.t[0] + ':' + K;
+    if (ewZZ === null || ewKey !== key) { ewZZ = B.zigzag(d, res.base, K); ewKey = key; }
+    var im = B.impulseAt(d, ewZZ, i);
+    info.textContent = B.impulseText(im);
+    if (!im) { ewS.setData([]); ewS.setMarkers([]); return; }
+    var col = im.up ? '#80cbc4' : '#ef9a9a';
+    ewS.applyOptions({ color: col });
+    ewS.setData(im.pts.map(function (p) { return { time: d.t[p.i], value: p.p }; }));
+    ewS.setMarkers(im.pts.map(function (p) { return { time: d.t[p.i], position: p.up ? 'aboveBar' : 'belowBar', shape: 'circle', color: col, text: String(p.n) + (p.prov ? '?' : '') }; }));
+  }
   function showAt(res, i) {
-    drawTrend(res, i);
+    drawTrend(res, i); drawWave(res, i);
     var L = B.LABELS, k0 = res.labels[i], top = B.KEYS.filter(function (k) { return res.cfg[k].on; }).sort(function (a, b) { return res.W[b][i] - res.W[a][i]; }).slice(0, 3);
     var s = $('state'); s.style.borderLeftColor = L[k0].color;
     var mx = B.mixAt(res, i), hd = mx || L[k0];
@@ -242,7 +259,7 @@
     sync();
   })();
   JunoCards.init($('cardsHost'), draw, $('sym').value);
-  ['vol', 'rsi', 'rsip', 'boxOn', 'trOn', 'trLh', 'strip', 'vb', 'vl', 'vs', 'vm', 'ma'].forEach(function (id) { $(id).addEventListener('change', draw); });
+  ['vol', 'rsi', 'rsip', 'boxOn', 'trOn', 'trLh', 'ewOn', 'ewK', 'strip', 'vb', 'vl', 'vs', 'vm', 'ma'].forEach(function (id) { $(id).addEventListener('change', draw); });
   $('more').addEventListener('click', loadMore); $('reload').addEventListener('click', load);
   $('sym').addEventListener('change', function () { JunoCards.setSymbol($('sym').value); data = null; load(); }); $('bar').addEventListener('change', function () { data = null; load(); });
   load(); setInterval(load, 60000);

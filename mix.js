@@ -495,5 +495,61 @@
     return nm + ' · 터치 ' + ln.touches + '번 · ' + st + ' (선과 ' + (Math.abs(ln.dist)).toFixed(1) + '배 떨어짐)';
   };
 
+  // ---- 엘리엇 파동: 지그재그 스윙(변동폭 K배 이상 되돌려야 방향 전환)을 뽑고, 규칙을 통과하는 최근 임펄스(1~5파)를 찾는다
+  B.zigzag = function (d, base, K) {
+    var N = d.c.length, out = [], dir = 0, hi = d.h[0], hiI = 0, lo = d.l[0], loI = 0, i, thr;
+    for (i = 1; i < N; i++) {
+      thr = K * (base.vol[i] != null ? base.vol[i] : 3.4) * d.c[i] / 100;
+      if (dir === 0) {
+        if (d.h[i] > hi) { hi = d.h[i]; hiI = i; } if (d.l[i] < lo) { lo = d.l[i]; loI = i; }
+        if (hi - lo >= thr) { if (loI < hiI) { out.push({ i: loI, p: lo, c: i, up: false }); dir = 1; } else { out.push({ i: hiI, p: hi, c: i, up: true }); dir = -1; } }
+      } else if (dir === 1) {
+        if (d.h[i] > hi) { hi = d.h[i]; hiI = i; }
+        else if (hi - d.l[i] >= thr) { out.push({ i: hiI, p: hi, c: i, up: true }); dir = -1; lo = d.l[i]; loI = i; }
+      } else {
+        if (d.l[i] < lo) { lo = d.l[i]; loI = i; }
+        else if (d.h[i] - lo >= thr) { out.push({ i: loI, p: lo, c: i, up: false }); dir = 1; hi = d.h[i]; hiI = i; }
+      }
+    }
+    return out;
+  };
+  // 시점 i까지 확정된 스윙 + 아직 진행 중인 마지막 극값(잠정)
+  B.swingsAt = function (d, ZZ, i) {
+    var pv = [], k, last, x, e, ei;
+    for (k = 0; k < ZZ.length && ZZ[k].c <= i; k++) pv.push(ZZ[k]);
+    last = pv.length ? pv[pv.length - 1] : null;
+    if (last) {
+      e = last.up ? 1e18 : -1e18; ei = -1;
+      for (x = last.i + 1; x <= i; x++) { if (last.up ? d.l[x] < e : d.h[x] > e) { e = last.up ? d.l[x] : d.h[x]; ei = x; } }
+      if (ei >= 0) pv = pv.concat([{ i: ei, p: e, c: i, up: !last.up, prov: true }]);
+    }
+    return pv;
+  };
+  // 임펄스 규칙: 2파는 1파 시작점을 넘지 않고, 4파는 1파 끝을 침범하지 않으며, 3파는 1·3·5파 중 가장 짧지 않다
+  function impulseOk(P, up) {
+    var s = up ? 1 : -1, n = P.length, w1, w3, w5;
+    if (n >= 3 && s * (P[2].p - P[0].p) <= 0) return false;
+    if (n >= 4 && s * (P[3].p - P[1].p) <= 0) return false;
+    if (n >= 5 && s * (P[4].p - P[1].p) <= 0) return false;
+    if (n >= 6) { w1 = s * (P[1].p - P[0].p); w3 = s * (P[3].p - P[2].p); w5 = s * (P[5].p - P[4].p); if (w3 < w1 && w3 < w5) return false; if (w5 <= 0) return false; }
+    return true;
+  }
+  // 가장 최근 임펄스 후보: 끝점이 마지막/그 직전, 길이 6(완성)·5(4파까지)·4(3파까지) 순으로 찾는다. 반환 {up, pts:[{i,p,n}], waves, prov}
+  B.impulseAt = function (d, ZZ, i) {
+    var pv = B.swingsAt(d, ZZ, i), e, len, j, P, up, res = [];
+    for (e = 0; e <= 1; e++) for (len = 6; len >= 4; len--) {
+      var end = pv.length - e; if (end - len < 0) continue;
+      P = pv.slice(end - len, end); up = !P[0].up;        // 첫 점이 저점이면 상승 임펄스
+      if (!impulseOk(P, up)) continue;
+      var pts = P.map(function (q, n) { return { i: q.i, p: q.p, n: n, up: q.up, prov: !!q.prov }; });
+      return { up: up, pts: pts, waves: len - 1, prov: !!P[len - 1].prov, late: e === 1 };
+    }
+    return null;
+  };
+  B.impulseText = function (im) {
+    if (!im) return '엘리엇: 규칙을 통과하는 최근 임펄스 없음';
+    var w = im.waves; return '엘리엇: ' + (im.up ? '상승' : '하락') + ' 임펄스 ' + w + '파까지' + (w === 5 ? ' (완성)' : w === 4 ? ' (5파 진행 대기)' : ' (4파 진행 대기)') + (im.prov ? ' · 마지막 점은 잠정' : '') + (im.late ? ' · 이후 반대 스윙 진행' : '');
+  };
+
   if (typeof module !== 'undefined' && module.exports) module.exports = B;
 })(typeof window !== 'undefined' ? window : globalThis);
