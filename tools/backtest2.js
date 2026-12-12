@@ -17,6 +17,7 @@ var R2 = {
   rsi: null,           // RSI 범위 필터: {p:14, sMin,sMax: 숏 진입 허용 RSI 범위, lMin,lMax: 롱 진입 허용 범위}. 예) 이미 과매도(<30)면 숏 금지 = {sMin:30}
   rsiExit: null,       // RSI 청산: {p:14, short:30, long:70, win:true, rest:청산 뒤 쉬는 시간, recover:RSI 복귀값(숏 청산 뒤엔 RSI≥recover가 될 때까지, 롱 청산 뒤엔 RSI≤100−recover까지 같은 방향 진입 금지), maxH:그 금지의 최대 시간, both:true면 양방향 금지} 숏은 RSI가 short 이하, 롱은 long 이상이 되면 종가에 청산(win=true면 이익 중일 때만)
   rsiAdd: null,        // RSI 추가 매수 제한: {p:14, short:30, long:70} 숏은 RSI<short, 롱은 RSI>long 이면 추가 매수 안 함
+  bbLen: 20, bbK: 2, bbTarget: false,   // 볼린저: 진입 후보 이름 'BB상단'(숏용)·'BB하단'(롱용), bbTarget=true면 반대쪽 밴드가 목표
   conf: 1,             // 장세가 반대로 나온 봉이 연속 conf개면 청산
   be: 0, trail: null,  // be: 최대이익이 이 % 넘으면 손절을 본전으로 / trail: [시작%, 돌려줄 비율]
   keepWin: 0,          // 최대이익이 이 % 넘은 거래는 장세 반대로 자르지 않음(손절·목표·추적으로만)
@@ -37,6 +38,11 @@ function run2(d, inst, R) {
   var RS = R.rsi ? B.rsi(d.c, R.rsi.p || 14) : null;
   var HB = R.hull ? IND.hullBand(d, R.hull) : null;
   var KN = R.knn ? IND.knn(d, R.knn) : null;
+  (function () {   // 볼린저 밴드: 중심선 = SMA(bbLen)(=20선과 같음), 상·하단 = 중심선 ± bbK×표준편차
+    var ln = R.bbLen || 20, kk = R.bbK || 2, up = new Array(N).fill(null), dn = new Array(N).fill(null), a, b, m, sd;
+    for (a = ln - 1; a < N; a++) { m = 0; for (b = 0; b < ln; b++) m += d.c[a - b]; m /= ln; sd = 0; for (b = 0; b < ln; b++) sd += (d.c[a - b] - m) * (d.c[a - b] - m); sd = Math.sqrt(sd / ln); up[a] = m + kk * sd; dn[a] = m - kk * sd; }
+    ext['BB상단'] = up; ext['BB하단'] = dn;
+  })();
   ext['VWMA100'] = B.vwma(d.c, d.v, 100);   // 거래량 가중 이동평균 100선(그 봉 단위)
   function lvl(nm) { if (ext[nm]) return ext[nm]; for (var k = 0; k < mas.length; k++) if (mas[k].name === nm) return mas[k].arr; return null; }
   function fill(px, m) { var not = m * lev; pos.cost += not * R.fee / 2; var tot = pos.not + not; pos.avg = (pos.avg * pos.not + px * not) / tot; pos.not = tot; pos.m += m; }
@@ -82,7 +88,7 @@ function run2(d, inst, R) {
       if (bnc ? R.bounce.indexOf(lab) < 0 : R.allow[lab] === undefined) continue;
       var side = bnc ? 1 : R.allow[lab], k = Math.round(R.from * bph), best = null;
       (bnc ? ['직전저점'] : R.entryLevels).forEach(function (nm) {
-        if (!bnc && ((nm === '직전고점' && R.allow[lab] > 0) || (nm === '직전저점' && R.allow[lab] < 0))) return;
+        if (!bnc && (((nm === '직전고점' || nm === 'BB상단') && R.allow[lab] > 0) || ((nm === '직전저점' || nm === 'BB하단') && R.allow[lab] < 0))) return;
         var a = lvl(nm), L = a && a[i]; if (L == null) return;
         var lo = Infinity, hi = -Infinity, j; for (j = i - k; j < i; j++) { lo = Math.min(lo, d.l[j]); hi = Math.max(hi, d.h[j]); }
         var near = Math.abs(d.c[i] - L) / L <= R.touch * v;
@@ -100,7 +106,9 @@ function run2(d, inst, R) {
         if (!(sm > 0) || mx / (sm / kb) < VM) continue;
       }
       var e = d.o[i + 1], kk = Math.round(R.tgtH * bph), ex = side < 0 ? Infinity : -Infinity, j2; for (j2 = i - kk; j2 <= i; j2++) ex = side < 0 ? Math.min(ex, d.l[j2]) : Math.max(ex, d.h[j2]);
-      var tgt = Math.abs(ex - e) / e >= 0.8 * v ? ex : e * (1 + side * 2 * v), st0 = nextStop(i, side, e), cap0 = e * (1 - side * R.stopM / lev), stop0 = st0 === null ? cap0 : (side < 0 ? Math.min(cap0, st0) : Math.max(cap0, st0)), rr = Math.abs(tgt - e) / Math.abs(stop0 - e);
+      var bbT = R.bbTarget ? ext[side < 0 ? 'BB하단' : 'BB상단'][i] : null;     // 볼린저 반대쪽 밴드를 목표로(0.8×변동폭 이상 떨어져 있을 때)
+    if (bbT != null && Math.abs(bbT - e) / e >= 0.8 * v && (side < 0 ? bbT < e : bbT > e)) ex = bbT;
+    var tgt = Math.abs(ex - e) / e >= 0.8 * v ? ex : e * (1 + side * 2 * v), st0 = nextStop(i, side, e), cap0 = e * (1 - side * R.stopM / lev), stop0 = st0 === null ? cap0 : (side < 0 ? Math.min(cap0, st0) : Math.max(cap0, st0)), rr = Math.abs(tgt - e) / Math.abs(stop0 - e);
       if (rr < R.minRR) continue;
       var g = 0; if (R.grade) {       // 자리 등급: 다른 이평선이 0.3×변동폭 안에서 겹침 / 손익비 3 이상 / 장세 확신 50% 이상
         var conf = false; R.levels.forEach(function (nm) { var a = lvl(nm); if (nm !== best.lv && a && a[i] != null && Math.abs(a[i] - best.L) / best.L <= 0.3 * v) conf = true; });
