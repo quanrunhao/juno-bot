@@ -1,7 +1,7 @@
 /* 장세 7개 칸 화면(공용, 옛 브라우저용 문법). 칸마다 자기 기준을 펼쳐 놓고, 켜고 끄고, 접고 펼 수 있다. 설정은 이 기기에 저장된다. */
 (function (root) {
   'use strict';
-  var B = root.JunoBot, KEY = 'junobot.cfg.v3', cfg, onChange = null, els = {}, saveT = null, last = null, lastEx = null;
+  var B = root.JunoBot, KEY = 'junobot.cfg.v3', sym = '', hostEl = null, cfg, onChange = null, els = {}, saveT = null, last = null, lastEx = null;
   var css = '.cds{margin:0 14px 10px}.cd{background:#171b24;border:1px solid #262b38;border-radius:10px;margin-bottom:6px;overflow:hidden}' +
     '.cd.cur{border-color:#5b9dff}.cd.off{opacity:.45}.cd-h{padding:9px 12px;cursor:pointer;display:block;position:relative;-webkit-user-select:none;user-select:none}' +
     '.cd-h .ar{display:inline-block;width:14px;color:#8a90a0}.cd-h .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:7px}' +
@@ -48,13 +48,19 @@
     f: [NUM('len', '추세 길이', '봉'), NUM('smooth', '평활', '봉'), NUM('mult', '폭', '', 0.1), NUM('ss', '색 영향 세기', '% (0이면 색은 무시)', 10),
       { k: 'dist', t: 'bool', pre: '가격과 중앙선의 거리(%)도 반영 — 색 영향과 곱해져요' }, NUM('dmin', '거리가 변동성의', '배 이하면 영향 없음', 0.05), NUM('dmax', '거리가 변동성의', '배 이상이면 최대 세기', 0.05),
       { k: '_h', t: 'h', pre: '보라일 때·선 아래일 때 각 장세 점수에 더할 % (마이너스는 줄이기)' }].concat(DUR_KEYS.map(function (x) { return NUM('b_' + x[0], x[1], '%', 5); })) };
-  var DURMETA = { name: '200선 이탈 기간', color: '#b0b6c8' }, EXTRA = ['dur', 'vwb'], META = { dur: DURMETA, vwb: { name: '거래량 가중 밴드 중앙선', color: '#5cf0d7' } };
-  // v2(%)로 저장된 설정은 BTC 평균 변동성 3.4%로 나눠 배수로 옮긴다
+  CARDS.vrb = { desc: '급락한 뒤 V자로 되돌리고 그 위에서 버티면 하락 원웨이·패닉셀 점수를 낮춰요(미국 주식처럼 저점 반등이 잦은 종목용). 급등 뒤 되돌림은 반대쪽(상승 원웨이·패닉바이)에 같은 방식으로 적용돼요.',
+    f: [NUM('lh', '최근', '시간의 고점→저점을 봄'), NUM('mn', '그 하락 폭이 변동성의', '배 이상일 때만 판단', 0.25), NUM('rt', '그 하락의', '% 이상을 되돌리면', 5), NUM('hh', '그 위에서', '시간 넘게 버티면', 0.5), NUM('cut', '점수를', '% 낮추기', 5)] };
+  var DURMETA = { name: '200선 이탈 기간', color: '#b0b6c8' }, EXTRA = ['dur', 'vwb', 'vrb'], META = { vrb: { name: 'V자 반등', color: '#ffb74d' }, dur: DURMETA, vwb: { name: '거래량 가중 밴드 중앙선', color: '#5cf0d7' } };
+  // 설정은 종목마다 따로 저장한다(키: junobot.cfg.v3.종목). 처음 여는 종목은 코인이면 기존 공용 설정을 복사하고, 주식 선물(이름에 '-' 없음)이면 기본값에 반등을 세게 본 초기값으로 시작한다.
+  function skey() { return sym ? KEY + '.' + sym : KEY; }
   function load() {
     try {
-      var s = localStorage.getItem(KEY), o;
+      var s = localStorage.getItem(skey()), o;
       if (s) return B.merge(JSON.parse(s));
-      s = localStorage.getItem('junobot.cfg.v2');
+      if (sym && sym.indexOf('-') < 0) { o = B.merge(null); o.vrb.rt = 50; o.vrb.hh = 1; o.vrb.cut = 70; return o; }
+      s = localStorage.getItem(KEY);
+      if (s) return B.merge(JSON.parse(s));
+      s = localStorage.getItem('junobot.cfg.v2');          // v2(%)로 저장된 설정은 BTC 평균 변동성 3.4%로 나눠 배수로 옮긴다
       if (s) {
         o = JSON.parse(s); var r = function (x) { return Math.round(x / 3.4 * 20) / 20; };
         ['downOne', 'upOne'].forEach(function (k) { if (o[k]) { if (o[k].rx != null) o[k].rx = r(o[k].rx); if (o[k].dx != null) o[k].dx = r(o[k].dx); } });
@@ -64,7 +70,9 @@
     } catch (e) {}
     return B.merge(null);
   }
-  function save() { clearTimeout(saveT); saveT = setTimeout(function () { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch (e) {} }, 200); }
+  function save() { clearTimeout(saveT); var k = skey(), snap = cfg; saveT = setTimeout(function () { try { localStorage.setItem(k, JSON.stringify(snap)); } catch (e) {} }, 200); }
+  function flush() { clearTimeout(saveT); try { localStorage.setItem(skey(), JSON.stringify(cfg)); } catch (e) {} }
+  function setSymbol(s) { if (s === sym) return; if (cfg) flush(); sym = s; cfg = load(); if (hostEl) build(hostEl); }
   function ce(tag, cls, html) { var e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
   function fire() { save(); if (onChange) onChange(); }
 
@@ -87,7 +95,7 @@
   }
   function build(host) {
     host.innerHTML = '';
-    var top = ce('div', 'cds-h', '장세 7칸 — 칸을 누르면 그 장세의 기준이 펼쳐져요. 안 쓰는 칸은 "사용"을 꺼요.');
+    var top = ce('div', 'cds-h', '장세 7칸 — 칸을 누르면 그 장세의 기준이 펼쳐져요. 안 쓰는 칸은 "사용"을 꺼요.' + (sym ? ' 설정은 종목별로 따로 저장돼요 (지금: ' + sym + ').' : ''));
     var bo = ce('button', '', '모두 펼치기'), bc = ce('button', '', '모두 접기'), br = ce('button', '', '기본값으로');
     top.appendChild(bo); top.appendChild(bc); top.appendChild(br); host.appendChild(top);
     var wrap = ce('div', 'cds'); host.appendChild(wrap);
@@ -124,16 +132,16 @@
     cm.appendChild(s1); cm.appendChild(s2); cm.appendChild(s3); cm.appendChild(s4); host.appendChild(cm);
     bo.addEventListener('click', function () { B.KEYS.concat(EXTRA).forEach(function (k) { cfg[k].open = true; els[k].view(); els[k].fill(); }); save(); });
     bc.addEventListener('click', function () { B.KEYS.concat(EXTRA).forEach(function (k) { cfg[k].open = false; els[k].view(); }); save(); });
-    br.addEventListener('click', function () { if (confirm('7칸의 기준을 모두 기본값으로 되돌릴까요?')) { cfg = B.merge(null); build(host); fire(); } });
+    br.addEventListener('click', function () { if (confirm((sym || '이 종목') + '의 기준을 모두 기본값으로 되돌릴까요?')) { cfg = B.merge(null); build(host); fire(); } });
   }
-  function init(host, cb) {
+  function init(host, cb, s) {
     if (!document.getElementById('cds-css')) { var st = ce('style'); st.id = 'cds-css'; st.textContent = css; document.head.appendChild(st); }
-    cfg = load(); onChange = cb; build(host);
+    sym = s || ''; hostEl = host; cfg = load(); onChange = cb; build(host);
   }
   // 마지막 봉 기준 비율·현재 값 갱신 (입력칸은 다시 만들지 않아 입력 중에도 안전)
   function update(res, idx) {
     var i = idx == null ? res.labels.length - 1 : idx, ex = B.explain(res, i); last = res; lastEx = ex;
-    updateDur(res, i); updateVwb(res, i);
+    updateDur(res, i); updateVwb(res, i); updateVrb(res, i);
     B.KEYS.forEach(function (k) {
       var e = els[k], on = res.cfg[k].on, w = res.W[k][i];
       e.pct.textContent = on ? Math.round(w * 100) + '%' : '꺼짐'; e.bar.style.width = on ? Math.round(w * 100) + '%' : '0';
@@ -151,6 +159,11 @@
     e.pct.textContent = !V.on ? '꺼짐' : (V.st > 0 ? '민트' : V.st < 0 ? '보라' : '미정') + (V.dstr > 0 ? ' · 거리 ' + (V.dist > 0 ? '+' : '') + (Math.round(V.dist * 10) / 10) + '%' : '');
     e.pct.style.minWidth = '0'; e.pct.style.fontSize = '12px'; e.bar.parentNode.style.display = 'none'; e.bar.style.width = V.on ? Math.round(Math.max(V.st ? res.cfg.vwb.ss / 100 : 0, V.dstr) * 100) + '%' : '0'; e.view(); e.fill();
   }
+  function updateVrb(res, i) {
+    var e = els.vrb, R = B.vrbAt(res, i); if (!e) return;
+    e.pct.textContent = !R.on ? '꺼짐' : R.mdn < 1 ? '급락 후 반등 ' + Math.round(R.rdn * 100) + '%' : R.mup < 1 ? '급등 후 되돌림 ' + Math.round(R.rup * 100) + '%' : '해당 없음';
+    e.pct.style.minWidth = '0'; e.pct.style.fontSize = '12px'; e.bar.parentNode.style.display = 'none'; e.view(); e.fill();
+  }
   function pie(cv, res, idx) {
     var ctx = cv.getContext('2d'), s = cv.width, r = s / 2 - 2, a = -Math.PI / 2, i = idx == null ? res.labels.length - 1 : idx;
     ctx.clearRect(0, 0, s, s);
@@ -160,5 +173,5 @@
     });
     ctx.globalCompositeOperation = 'destination-out'; ctx.beginPath(); ctx.arc(s / 2, s / 2, r * 0.56, 0, Math.PI * 2); ctx.fill(); ctx.globalCompositeOperation = 'source-over';
   }
-  root.JunoCards = { init: init, update: update, pie: pie, cfg: function () { return cfg; } };
+  root.JunoCards = { setSymbol: setSymbol, init: init, update: update, pie: pie, cfg: function () { return cfg; } };
 })(window);

@@ -204,10 +204,10 @@
     ['mouseup', 'wheel', 'touchend', 'dblclick'].forEach(function (ev) { $('chart').addEventListener(ev, function () { setTimeout(sync, 30); }); });
     sync();
   })();
-  JunoCards.init($('cardsHost'), draw);
+  JunoCards.init($('cardsHost'), draw, $('sym').value);
   ['vol', 'rsi', 'rsip', 'strip', 'vb', 'vl', 'vs', 'vm', 'ma'].forEach(function (id) { $(id).addEventListener('change', draw); });
   $('more').addEventListener('click', loadMore); $('reload').addEventListener('click', load);
-  $('sym').addEventListener('change', function () { data = null; load(); }); $('bar').addEventListener('change', function () { data = null; load(); });
+  $('sym').addEventListener('change', function () { JunoCards.setSymbol($('sym').value); data = null; load(); }); $('bar').addEventListener('change', function () { data = null; load(); });
   load(); setInterval(load, 60000);
 })();
 </script>

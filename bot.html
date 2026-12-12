@@ -93,10 +93,10 @@
     var sec = ok ? Math.round((Date.now() - ok) / 1000) : -1;
     if (sec >= 0) $('beat').textContent = '마지막 갱신 ' + sec + '초 전' + (sec > 180 ? ' ⚠ 오래됨 – 새로고침 해 주세요' : '');
   }, 5000);
-  JunoCards.init($('cardsHost'), draw);
+  JunoCards.init($('cardsHost'), draw, $('sym').value);
   $('more').addEventListener('click', loadMore);
   function reset() { lastSt = null; data = null; load(); }
-  $('sym').addEventListener('change', reset); $('bar').addEventListener('change', reset);
+  $('sym').addEventListener('change', function () { JunoCards.setSymbol($('sym').value); reset(); }); $('bar').addEventListener('change', reset);
   load(); setInterval(load, 30000);
 })();
 </script>
