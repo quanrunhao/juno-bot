@@ -36,6 +36,7 @@
 <div id="main">
   <div id="left">
     <div id="rules">
+      <span><label><input id="vol" type="checkbox" checked> 하단: 거래량</label></span>
       <span><label><input id="strip" type="checkbox" checked> 하단: 장세 비율 띠</label></span>
       <span><label><input id="ma" type="checkbox" checked> 이평선 보기</label> <b style="color:#ffeb3b">SMA 20</b> · <b style="color:#ff9800">50</b> · <b style="color:#f44336">200</b> · <b style="color:#fff">VWMA 100</b></span>
       <span><label><input id="vb" type="checkbox" checked> 거래량 가중 밴드 중앙선(점선)</label> 추세 <input id="vl" type="number" value="24"> 평활 <input id="vs" type="number" value="14"> 폭 <input id="vm" type="number" value="1" step="0.1"></span>
@@ -63,6 +64,10 @@
       autoscaleInfoProvider: function () { return { priceRange: { minValue: 0, maxValue: 1 } }; } });
   })();
   chart.priceScale('mix').applyOptions({ scaleMargins: { top: 0.85, bottom: 0.01 }, borderVisible: false, visible: false });
+  // 하단 거래량: 막대(양봉 청록·음봉 빨강) + 20봉 평균선(흰색). 패닉·원웨이 기준의 "평소 거래량"과 같은 기준이다
+  var volS = chart.addHistogramSeries({ priceScaleId: 'vol', priceLineVisible: false, lastValueVisible: false, priceFormat: { type: 'volume' } });
+  var volAvg = chart.addLineSeries({ priceScaleId: 'vol', color: 'rgba(255,255,255,0.85)', lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+  chart.priceScale('vol').applyOptions({ visible: false });
   var jaw = line('#2196f3'), teeth = line('#ef5350'), lips = line('#26a69a');
   var vwbS = chart.addLineSeries({ color: '#5cf0d7', lineWidth: 2, lineStyle: LightweightCharts.LineStyle.Dashed, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
   var ma20 = line('#ffeb3b'), ma50 = line('#ff9800'), ma200 = line('#f44336'), vw100 = line('#ffffff');
@@ -103,7 +108,13 @@
     [[ma20, B.sma(d.c, 20)], [ma50, B.sma(d.c, 50)], [ma200, B.sma(d.c, 200)], [vw100, B.vwma(d.c, d.v, 100)]].forEach(function (m) { ln(m[0], on ? m[1] : []); });
     // 비율 띠
     var showStrip = $('strip').checked;
-    chart.priceScale('right').applyOptions({ scaleMargins: { top: 0.05, bottom: showStrip ? 0.2 : 0.08 } });
+    var showVol = $('vol').checked, bm = 0.01;
+    chart.priceScale('mix').applyOptions({ scaleMargins: { top: 1 - (bm + 0.12), bottom: bm } }); if (showStrip) bm += 0.14;
+    chart.priceScale('vol').applyOptions({ scaleMargins: { top: 1 - (bm + 0.15), bottom: bm } }); if (showVol) bm += 0.17;
+    chart.priceScale('right').applyOptions({ scaleMargins: { top: 0.05, bottom: Math.max(0.08, bm + 0.02) } });
+    volS.setData(showVol ? d.t.map(function (t, k) { return { time: t, value: d.v[k], color: d.c[k] >= d.o[k] ? 'rgba(38,166,154,0.65)' : 'rgba(239,83,80,0.65)' }; }) : []);
+    var va = B.sma(d.v, 20), vo = []; if (showVol) va.forEach(function (v, k) { if (v != null) vo.push({ time: d.t[k], value: v }); });
+    volAvg.setData(vo);
     B.KEYS.forEach(function (key, ki) {
       var out = []; if (showStrip) for (var k = 0; k < N; k++) { var cum = 0, j; for (j = 0; j <= ki; j++) cum += res.W[B.KEYS[j]][k]; out.push({ time: d.t[k], value: cum, color: L[key].color }); }
       stripS[ki].setData(out);
@@ -127,7 +138,7 @@
       return '<div style="color:' + L[e.to].color + '">' + fmt(d.t[e.i]) + ' · ' + L[e.from].name + ' → ' + L[e.to].name + '</div>'; }).join('');
   }
   JunoCards.init($('cardsHost'), draw);
-  ['strip', 'vb', 'vl', 'vs', 'vm', 'ma'].forEach(function (id) { $(id).addEventListener('change', draw); });
+  ['vol', 'strip', 'vb', 'vl', 'vs', 'vm', 'ma'].forEach(function (id) { $(id).addEventListener('change', draw); });
   $('more').addEventListener('click', loadMore); $('reload').addEventListener('click', load);
   $('sym').addEventListener('change', function () { data = null; load(); }); $('bar').addEventListener('change', function () { data = null; load(); });
   load(); setInterval(load, 60000);
