@@ -5,7 +5,8 @@
   var B = (typeof module !== 'undefined' && module.exports) ? require('./core.js') : root.JunoBot;
   var KEYS = ['panicSell', 'downOne', 'down', 'range', 'up', 'upOne', 'panicBuy'];   // 화면에 보이는 순서
   var PRI = ['panicSell', 'panicBuy', 'downOne', 'upOne', 'down', 'up', 'range'];     // 점수가 같을 때의 우선순위
-  var ONE = { n: 12, m: 10, order: true, sk: 3.25, gk: 2, vk: 2.2, cool: 12, minMin: 30, brk: 'close', hold: 1, rn: 168, rk: 40 };
+  var ONE = { n: 12, m: 10, order: true, sk: 3.25, gk: 2, vk: 2.2, cool: 12, minMin: 30, brk: 'close', hold: 1, rn: 168, rk: 0,
+    short: false, multi: true, rh: 48, rx: 8, dx: 6, bf: 0.4, vh: 1.2, th: 0.7, eh: 1, em: 0 };
   var DEFAULTS = {
     panicSell: { on: true, open: false, pw: 6, pk: 5, pv: 3, cool: 6, rp: 14, rk: 25 },
     downOne: Object.assign({ on: true, open: false }, ONE),
@@ -32,6 +33,35 @@
   }
   function cl(x) { return x < 0 || x !== x ? 0 : x > 1 ? 1 : x; }
 
+  // ---- 며칠 단위 원웨이 점수: 48시간 수익률·24시간 낙폭·24시간 아래마감 비율·24시간 거래량(7일 평균 대비) 4개의 기하평균.
+  //      th 이상이면 시작, 20이평 위 마감이 eh시간 이어지면 끝(em = ATR 배수만큼 위여야 인정)
+  function multiScore(d, A, P, dir, base) {
+    var N = d.c.length, out = new Array(N), info = new Array(N), dn = dir === 'down', bph = N > 1 ? 3600 / (d.t[1] - d.t[0]) : 12,
+        nh = function (h) { return Math.max(1, Math.round(h * bph)); }, n24 = nh(24), nr = nh(P.rh), eb = Math.max(1, nh(P.eh)),
+        vS = B.sma(d.v, n24), vL = B.sma(d.v, nh(168)), rs = P.rk > 0 ? B.rsi(d.c, P.rn) : null, pre = [0], i, k, on = false, run = 0, prevBad = false;
+    for (i = 0; i < N; i++) {
+      var lo = A.jaw[i] == null ? null : Math.min(A.jaw[i], A.teeth[i], A.lips[i]), hi2 = A.jaw[i] == null ? null : Math.max(A.jaw[i], A.teeth[i], A.lips[i]);
+      pre.push(pre[i] + (lo != null && (dn ? d.c[i] < lo : d.c[i] > hi2) ? 1 : 0));
+    }
+    for (i = 0; i < N; i++) {
+      if (i < nh(168) || vL[i] == null || A.jaw[i] == null || base.a[i] == null || base.s20[i] == null) { out[i] = 0; info[i] = null; continue; }
+      var ext = dn ? -1e18 : 1e18;
+      for (k = i - n24 + 1; k <= i; k++) { if (dn ? d.h[k] > ext : d.l[k] < ext) ext = dn ? d.h[k] : d.l[k]; }
+      var ret = (d.c[i] / d.c[i - nr] - 1) * 100 * (dn ? -1 : 1), dd = (d.c[i] / ext - 1) * 100 * (dn ? -1 : 1), fr = (pre[i + 1] - pre[i + 1 - n24]) / n24, vr = vS[i] / vL[i];
+      var comp = [cl(ret / P.rx), cl(dd / P.dx), cl(fr / P.bf), cl(vr / P.vh)], g = 1, rv = rs ? rs[i] : null;
+      if (rs && rv != null) comp.push(cl(dn ? (50 - rv) / (50 - P.rk) : (rv - 50) / (50 - P.rk)));
+      for (k = 0; k < comp.length; k++) g *= Math.max(0.02, comp[k]);
+      var soft = Math.pow(g, 1 / comp.length);
+      if (!on && soft >= P.th) { on = true; run = 0; }
+      else if (on) {
+        if (dn ? d.c[i] > base.s20[i] + P.em * base.a[i] : d.c[i] < base.s20[i] - P.em * base.a[i]) run++; else run = 0;
+        if (run >= eb) on = false;
+      }
+      out[i] = on ? Math.max(soft, 0.85) : soft * 0.9;
+      info[i] = { ret: ret, dd: dd, fr: fr, vr: vr, rsi: rv, soft: soft, active: on };
+    }
+    return { s: out, info: info };
+  }
   // ---- 원웨이 점수(한 방향): 기준 5개가 각각 얼마나 가까운지의 기하평균. 이미 시작된 원웨이는 0.85 이상으로 유지(해제 규칙이 끝낼 때까지)
   function onewayScore(d, A, P, dir, R, base) {
     var rs = P.rk > 0 ? B.rsi(d.c, P.rn) : null;
@@ -57,6 +87,16 @@
       info[i] = { cnt: cnt, steep: steep, wide: wide, vol: vol, ord: ord, rsi: rv, active: R[i].s === dir };
     }
     return { s: out, info: info };
+  }
+  // 짧은 기준(12봉)과 며칠 단위 기준을 켠 것만 계산해서 큰 쪽을 쓴다
+  function oneway(d, A, P, dir, R, base) {
+    var a = P.short ? onewayScore(d, A, P, dir, R, base) : null, b = P.multi ? multiScore(d, A, P, dir, base) : null, N = d.c.length, s = new Array(N), info = new Array(N), i;
+    for (i = 0; i < N; i++) {
+      var x = a ? a.s[i] : 0, y = b ? b.s[i] : 0; s[i] = Math.max(x, y);
+      var ia = a ? a.info[i] : null, ib = b ? b.info[i] : null;
+      info[i] = ia || ib ? { s: ia, m: ib, active: !!((ia && ia.active) || (ib && ib.active)) } : null;
+    }
+    return { s: s, info: info };
   }
   // ---- 패닉 점수: 가격 변동(ATR 배수)과 거래량 배수를 같이 본다. 조건이 끝나도 cool봉 동안 서서히 줄어든다
   function panicScore(d, P, dir, base) {
@@ -94,10 +134,10 @@
     var cfg = merge(cfgIn), N = d.c.length, A = B.alligator(d), i, k, key;
     var base = { a: B.atr(d, 14), s20: B.sma(d.c, 20), s50: B.sma(d.c, 50), va: B.sma(d.v, 20), vl: B.sma(d.v, 100) };
     var NONE = []; for (i = 0; i < N; i++) NONE.push({ s: 'none', ev: null });
-    var Rdn = cfg.downOne.on ? B.regime(d, A, Object.assign({}, cfg.downOne, { only: 'down' })) : NONE,
-        Rup = cfg.upOne.on ? B.regime(d, A, Object.assign({}, cfg.upOne, { only: 'up' })) : NONE;
+    var Rdn = cfg.downOne.on && cfg.downOne.short ? B.regime(d, A, Object.assign({}, cfg.downOne, { only: 'down' })) : NONE,
+        Rup = cfg.upOne.on && cfg.upOne.short ? B.regime(d, A, Object.assign({}, cfg.upOne, { only: 'up' })) : NONE;
     var S = {}, info = {};
-    var o1 = onewayScore(d, A, cfg.downOne, 'down', Rdn, base), o2 = onewayScore(d, A, cfg.upOne, 'up', Rup, base);
+    var o1 = oneway(d, A, cfg.downOne, 'down', Rdn, base), o2 = oneway(d, A, cfg.upOne, 'up', Rup, base);
     S.downOne = o1.s; info.downOne = o1.info; S.upOne = o2.s; info.upOne = o2.info;
     var p1 = panicScore(d, cfg.panicSell, 'down', base), p2 = panicScore(d, cfg.panicBuy, 'up', base);
     S.panicSell = p1.s; info.panicSell = p1.info; S.panicBuy = p2.s; info.panicBuy = p2.info;
@@ -151,15 +191,26 @@
       o[k] = x ? [{ t: '최근 ' + P.pw + '봉 가격 변동 ' + f1(x.chg) + ' ATR (기준 ' + (sg * P.pk) + ')', ok: sg * x.chg >= P.pk }, { t: '거래량 최대 ' + f1(x.vm) + '배 (기준 ' + P.pv + '배)', ok: x.vm >= P.pv }].concat(P.rk > 0 && x.rsi != null ? [{ t: 'RSI(' + P.rp + ') ' + f1(x.rsi) + ' (기준 ' + (sg < 0 ? P.rk + ' 이하' : (100 - P.rk) + ' 이상') + ')', ok: sg < 0 ? x.rsi <= P.rk : x.rsi >= 100 - P.rk }] : []) : [];
     });
     ['downOne', 'upOne'].forEach(function (k) {
-      var x = res.info[k][i], P = c[k], dn = k === 'downOne';
-      if (!x) { o[k] = []; return; }
-      var L = [{ t: '최근 ' + P.n + '봉 중 세 선 ' + (dn ? '아래' : '위') + '에서 마감 ' + x.cnt + '봉 (기준 ' + P.m + '봉)', ok: x.cnt >= P.m }];
-      if (P.sk > 0) L.push({ t: '턱 기울기 ' + f1(x.steep) + ' ATR/12봉 (기준 ' + P.sk + ')', ok: x.steep >= P.sk });
-      if (P.gk > 0) L.push({ t: '입 벌림 ' + f1(x.wide) + ' ATR (기준 ' + P.gk + ')', ok: x.wide >= P.gk });
-      if (P.vk > 0) L.push({ t: '거래량 평소의 ' + f1(x.vol) + '배 (기준 ' + P.vk + '배)', ok: x.vol >= P.vk });
-      if (P.order) L.push({ t: '선 순서 ' + (x.ord ? '정렬됨' : '정렬 안 됨'), ok: x.ord });
-      if (P.rk > 0 && x.rsi != null) L.push({ t: '느린 RSI(' + P.rn + ') ' + f1(x.rsi) + ' (기준 ' + (dn ? P.rk + ' 이하' : (100 - P.rk) + ' 이상') + ')', ok: dn ? x.rsi <= P.rk : x.rsi >= 100 - P.rk });
-      L.push({ t: x.active ? '지금 원웨이 진행 중 (턱 돌파 시 해제)' : '지금 원웨이 아님', ok: x.active });
+      var X = res.info[k][i], P = c[k], dn = k === 'downOne', L = [], x;
+      if (!X) { o[k] = P.short || P.multi ? [] : [{ t: '기준이 모두 꺼져 있어요 (며칠 단위 또는 12봉 기준을 켜세요)', ok: false }]; return; }
+      if (X.m) {
+        x = X.m; var sg = dn ? -1 : 1;
+        L.push({ t: P.rh + '시간 수익률 ' + f1(x.ret * sg) + '% (기준 ' + (sg * P.rx) + '%)', ok: x.ret >= P.rx });
+        L.push({ t: '24시간 고점 대비 ' + (dn ? '낙폭 ' : '상승 ') + f1(x.dd * sg) + '% (기준 ' + (sg * P.dx) + '%)', ok: x.dd >= P.dx });
+        L.push({ t: '24시간 중 세 선 ' + (dn ? '아래' : '위') + ' 마감 ' + Math.round(x.fr * 100) + '% (기준 ' + Math.round(P.bf * 100) + '%)', ok: x.fr >= P.bf });
+        L.push({ t: '24시간 거래량 7일 평균의 ' + f1(x.vr) + '배 (기준 ' + P.vh + '배)', ok: x.vr >= P.vh });
+        if (P.rk > 0 && x.rsi != null) L.push({ t: '느린 RSI(' + P.rn + ') ' + f1(x.rsi) + ' (기준 ' + (dn ? P.rk + ' 이하' : (100 - P.rk) + ' 이상') + ')', ok: dn ? x.rsi <= P.rk : x.rsi >= 100 - P.rk });
+        L.push({ t: x.active ? '며칠 단위 원웨이 진행 중 (20이평 ' + (dn ? '위' : '아래') + ' 마감 ' + P.eh + '시간이면 해제)' : '며칠 단위 점수 ' + Math.round(x.soft * 100) + '% (' + Math.round(P.th * 100) + '% 이상이면 시작)', ok: x.active });
+      }
+      if (X.s) {
+        x = X.s;
+        L.push({ t: '[12봉] 최근 ' + P.n + '봉 중 세 선 ' + (dn ? '아래' : '위') + '에서 마감 ' + x.cnt + '봉 (기준 ' + P.m + '봉)', ok: x.cnt >= P.m });
+        if (P.sk > 0) L.push({ t: '[12봉] 턱 기울기 ' + f1(x.steep) + ' ATR/12봉 (기준 ' + P.sk + ')', ok: x.steep >= P.sk });
+        if (P.gk > 0) L.push({ t: '[12봉] 입 벌림 ' + f1(x.wide) + ' ATR (기준 ' + P.gk + ')', ok: x.wide >= P.gk });
+        if (P.vk > 0) L.push({ t: '[12봉] 거래량 평소의 ' + f1(x.vol) + '배 (기준 ' + P.vk + '배)', ok: x.vol >= P.vk });
+        if (P.order) L.push({ t: '[12봉] 선 순서 ' + (x.ord ? '정렬됨' : '정렬 안 됨'), ok: x.ord });
+        L.push({ t: x.active ? '[12봉] 원웨이 진행 중 (턱 돌파 시 해제)' : '[12봉] 지금 원웨이 아님', ok: x.active });
+      }
       o[k] = L;
     });
     var tr = res.info.trend[i];

@@ -16,16 +16,24 @@
     '.cmn span{display:inline-block;margin-right:14px}.cds-h{margin:0 14px 6px;color:#8a90a0;font-size:13px}.cds-h button{background:#171b24;color:#e8eaf0;border:1px solid #262b38;border-radius:6px;padding:3px 9px;font-size:13px;margin-left:6px;cursor:pointer}';
   var NUM = function (k, pre, post, step) { return { k: k, t: 'num', pre: pre, post: post || '', step: step || 1 }; };
   var PANIC = function (dn) { return [NUM('pw', '최근', '봉 동안'), NUM('pk', '가격이 ATR의', '배 이상 ' + (dn ? '하락' : '상승'), 0.5), NUM('pv', '그 사이 거래량이 평소(20봉 평균)의', '배 이상', 0.5), NUM('cool', '조건이 끝나도', '봉 동안 서서히 줄어듦'), NUM('rk', dn ? 'RSI가' : 'RSI가 (100 − 이 값) 이상,', dn ? '이하일수록 (0이면 끔)' : '예) 25 → 75 이상일수록 (0이면 끔)', 1), NUM('rp', 'RSI 기간', '봉')]; };
-  var ONEW = function (dn) { return [NUM('n', '최근', '봉 중'), NUM('m', '', '봉 이상이 세 선 ' + (dn ? '아래' : '위') + '에서 마감'), { k: 'order', t: 'bool', pre: '선 순서 정렬 필요 (' + (dn ? '입술<이빨<턱' : '입술>이빨>턱') + ')' },
+  var ONEW = function (dn) { var w = dn ? '하락' : '상승';
+    return [{ k: 'multi', t: 'bool', pre: '며칠 단위 기준 사용 (아래 5개)' },
+    NUM('rh', '', '시간 동안 ' + w + '률이'), NUM('rx', '', '% 이상 (이 값에서 점수 만점)', 1),
+    NUM('dx', '24시간 고점' + (dn ? '' : '(저점)') + ' 대비', '% ' + (dn ? '낙폭' : '상승') + ' 이상', 1), NUM('bf', '24시간 중 세 선 ' + (dn ? '아래' : '위') + ' 마감 비율 ≥', '(0.4 = 40%)', 0.05),
+    NUM('vh', '24시간 거래량 ≥ 7일 평균의', '배', 0.1), NUM('th', '점수가', '이상이면 원웨이 시작 (0~1)', 0.05),
+    NUM('eh', '끝: 20이평 ' + (dn ? '위' : '아래') + ' 마감이', '시간 이어지면 해제', 0.5), NUM('em', '끝: 20이평에서 ATR의', '배 이상 벗어나야 인정', 0.25),
+    NUM('rk', dn ? '느린 RSI가' : '느린 RSI가 (100 − 이 값) 이상,', dn ? '이하일수록 (0이면 끔)' : '예) 40 → 60 이상일수록 (0이면 끔)'), NUM('rn', '느린 RSI 기간', '봉 (5분봉 168봉=14시간)'),
+    { k: 'short', t: 'bool', pre: '짧은 기준(12봉, 엘리게이터) 같이 사용 — 둘 중 큰 점수를 씀' },
+    NUM('n', '[12봉] 최근', '봉 중'), NUM('m', '', '봉 이상이 세 선 ' + (dn ? '아래' : '위') + '에서 마감'), { k: 'order', t: 'bool', pre: '선 순서 정렬 필요 (' + (dn ? '입술<이빨<턱' : '입술>이빨>턱') + ')' },
     NUM('sk', '턱 기울기 ≥', 'ATR/12봉 (0이면 끔)', 0.25), NUM('gk', '입 벌림 ≥', 'ATR (0이면 끔)', 0.25), NUM('vk', '거래량 ≥ 평소의', '배 (0이면 끔)', 0.1),
-    { k: 'brk', t: 'sel', pre: '해제:', post: '', opts: [['close', '턱을 종가로 돌파'], ['touch', '턱을 꼬리로 터치']] }, NUM('hold', '위 조건이', '봉 연속이면 해제'), NUM('cool', '해제 후', '봉 쉬기'), NUM('minMin', '시작~해제가', '분 이하면 없던 일로 (0이면 끔)'), NUM('rk', dn ? '느린 RSI가' : '느린 RSI가 (100 − 이 값) 이상,', dn ? '이하일수록 (0이면 끔)' : '예) 40 → 60 이상일수록 (0이면 끔)'), NUM('rn', '느린 RSI 기간', '봉 (5분봉 168봉=14시간)')]; };
+    { k: 'brk', t: 'sel', pre: '해제:', post: '', opts: [['close', '턱을 종가로 돌파'], ['touch', '턱을 꼬리로 터치']] }, NUM('hold', '위 조건이', '봉 연속이면 해제'), NUM('cool', '해제 후', '봉 쉬기'), NUM('minMin', '시작~해제가', '분 이하면 없던 일로 (0이면 끔)')]; };
   var CARDS = {
     panicSell: { desc: '짧은 시간에 가격이 급락하고 거래량이 터질 때.', f: PANIC(true) },
-    downOne: { desc: '눌림 없이 선 아래로 가파르게 내려가는 장. 숏만 허용, 롱 차단.', f: ONEW(true) },
+    downOne: { desc: '며칠에 걸쳐 크게 밀리는 장. 숏만 허용, 롱 차단. 기본은 며칠 단위 기준(48시간 낙폭 등)으로 판단해요.', f: ONEW(true) },
     down: { desc: '원웨이는 아니지만 20이평이 50이평 아래로 벌어져 내려가는 장.', f: [NUM('flat', '20·50이평 간격이 ATR의', '배 이상 (+ 가격이 50이평 아래)', 0.25)] },
     range: { desc: '위 상태가 아닐수록 커져요. 20·50이평 간격이 좁을수록 횡보. (기준은 하락장·상승장 간격의 평균)', f: [] },
     up: { desc: '원웨이는 아니지만 20이평이 50이평 위로 벌어져 오르는 장.', f: [NUM('flat', '20·50이평 간격이 ATR의', '배 이상 (+ 가격이 50이평 위)', 0.25)] },
-    upOne: { desc: '눌림 없이 선 위로 가파르게 오르는 장. 롱만 허용, 숏 차단.', f: ONEW(false) },
+    upOne: { desc: '며칠에 걸쳐 크게 오르는 장. 롱만 허용, 숏 차단.', f: ONEW(false) },
     panicBuy: { desc: '짧은 시간에 가격이 급등하고 거래량이 터질 때.', f: PANIC(false) }
   };
   var DUR_KEYS = [['panicSell', '패닉셀'], ['downOne', '하락 원웨이'], ['down', '하락장'], ['range', '횡보장'], ['up', '상승장'], ['upOne', '상승 원웨이'], ['panicBuy', '패닉바이']];
