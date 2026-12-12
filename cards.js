@@ -1,7 +1,7 @@
 /* 장세 7개 칸 화면(공용, 옛 브라우저용 문법). 칸마다 자기 기준을 펼쳐 놓고, 켜고 끄고, 접고 펼 수 있다. 설정은 이 기기에 저장된다. */
 (function (root) {
   'use strict';
-  var B = root.JunoBot, KEY = 'junobot.cfg.v3', sym = '', hostEl = null, cfg, onChange = null, els = {}, saveT = null, last = null, lastEx = null;
+  var B = root.JunoBot, KEY = 'junobot.cfg.v3', impEl = null, sym = '', hostEl = null, cfg, onChange = null, els = {}, saveT = null, last = null, lastEx = null;
   var css = '.cds{margin:0 14px 10px}.cd{background:#171b24;border:1px solid #262b38;border-radius:10px;margin-bottom:6px;overflow:hidden}' +
     '.cd.cur{border-color:#5b9dff}.cd.off{opacity:.45}.cd-h{padding:9px 12px;cursor:pointer;display:block;position:relative;-webkit-user-select:none;user-select:none}' +
     '.cd-h .ar{display:inline-block;width:14px;color:#8a90a0}.cd-h .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:7px}' +
@@ -12,7 +12,7 @@
     '.cd-b .f{display:block;margin:5px 0}.cd-b input[type=number]{width:62px;background:#0f1218;color:#e8eaf0;border:1px solid #262b38;border-radius:6px;padding:4px 6px;font-size:14px}' +
     '.cd-b select{background:#0f1218;color:#e8eaf0;border:1px solid #262b38;border-radius:6px;padding:4px 6px;font-size:14px}' +
     '.cd-b .now{margin-top:8px;padding-top:6px;border-top:1px dashed #262b38}.cd-b .now div{padding:1px 0}.ok{color:#26a69a}.no{color:#8a90a0}' +
-    '.cmn{margin:8px 14px 0;color:#8a90a0;font-size:13px}.cmn input{width:56px;background:#171b24;color:#e8eaf0;border:1px solid #262b38;border-radius:6px;padding:4px 6px;font-size:14px}' +
+    '.imp{background:#171b24;border:1px solid #262b38;border-radius:10px;padding:8px 10px;overflow:hidden}.imp table{width:100%;border-collapse:collapse;font-size:12px}.imp th{padding:2px 0}.imp th i,.imp .lg i{display:inline-block;width:9px;height:9px;border-radius:50%}.imp td{text-align:center;padding:3px 0;border-top:1px solid #20242f}.imp td.n{text-align:left;color:#c8ccd8;white-space:nowrap;padding-right:6px}.imp td.u{color:#26a69a;font-weight:600}.imp td.d{color:#ff9f43;font-weight:600}.imp td.z{color:#4a5060}.imp tr.off td{opacity:.45}.imp tr.tt td{border-top:2px solid #3a4152;font-weight:700}.imp .lg{margin-top:6px;color:#8a90a0;font-size:11px}.imp .lg span{display:inline-block;margin-right:8px}.imp .lg i{margin-right:3px}.cmn{margin:8px 14px 0;color:#8a90a0;font-size:13px}.cmn input{width:56px;background:#171b24;color:#e8eaf0;border:1px solid #262b38;border-radius:6px;padding:4px 6px;font-size:14px}' +
     '.cmn span{display:inline-block;margin-right:14px}.cds-h{margin:0 14px 6px;color:#8a90a0;font-size:13px}.cds-h button{background:#171b24;color:#e8eaf0;border:1px solid #262b38;border-radius:6px;padding:3px 9px;font-size:13px;margin-left:6px;cursor:pointer}';
   var NUM = function (k, pre, post, step) { return { k: k, t: 'num', pre: pre, post: post || '', step: step || 1 }; };
   var PANIC = function (dn) { return [NUM('pw', '최근', '봉 동안'), NUM('pk', '가격이 ATR의', '배 이상 ' + (dn ? '하락' : '상승'), 0.5), NUM('pv', '그 사이 거래량이 평소(20봉 평균)의', '배 이상', 0.5), NUM('cool', '조건이 끝나도', '봉 동안 서서히 줄어듦'), NUM('rk', dn ? 'RSI가' : 'RSI가 (100 − 이 값) 이상,', dn ? '이하일수록 (0이면 끔)' : '예) 25 → 75 이상일수록 (0이면 끔)', 1), NUM('rp', 'RSI 기간', '봉')]; };
@@ -115,6 +115,8 @@
       h.addEventListener('click', function (ev) { if (ev.target === cb || ev.target === sw) return; P.open = !P.open; view(); e.fill(); save(); });
       cb.addEventListener('change', function () { P.on = cb.checked; view(); fire(); });
     });
+    wrap.appendChild(ce('div', 'cds-h', '↓ 영향 한눈에 보기 (지금 이 시점에 각 장세 점수에 곱해지는 값)')).style.margin = '12px 0 4px';
+    impEl = ce('div', 'imp'); wrap.appendChild(impEl);
     var cm = ce('div', 'cmn');
     var s1 = ce('span', '', '비율 부드럽게 '), i1 = ce('input'), s2 = ce('span', '', '바뀜 방지 '), i2 = ce('input'), s3 = ce('span', '', '주의 문구: 비교 '), i3 = ce('input'), i4 = ce('input'), s4 = ce('span', '', '변동성: 최근 '), i5 = ce('input'), i6 = ce('input');
     i1.type = 'number'; i1.step = 1; i1.value = cfg.common.smooth; s1.appendChild(i1); s1.appendChild(document.createTextNode('봉'));
@@ -141,7 +143,7 @@
   // 마지막 봉 기준 비율·현재 값 갱신 (입력칸은 다시 만들지 않아 입력 중에도 안전)
   function update(res, idx) {
     var i = idx == null ? res.labels.length - 1 : idx, ex = B.explain(res, i); last = res; lastEx = ex;
-    updateDur(res, i); updateVwb(res, i); updateVrb(res, i);
+    updateDur(res, i); updateVwb(res, i); updateVrb(res, i); updateImp(res, i);
     B.KEYS.forEach(function (k) {
       var e = els[k], on = res.cfg[k].on, w = res.W[k][i];
       e.pct.textContent = on ? Math.round(w * 100) + '%' : '꺼짐'; e.bar.style.width = on ? Math.round(w * 100) + '%' : '0';
@@ -163,6 +165,19 @@
     var e = els.vrb, R = B.vrbAt(res, i); if (!e) return;
     e.pct.textContent = !R.on ? '꺼짐' : R.mdn < 1 ? '급락 후 반등 ' + Math.round(R.rdn * 100) + '%' : R.mup < 1 ? '급등 후 되돌림 ' + Math.round(R.rup * 100) + '%' : '해당 없음';
     e.pct.style.minWidth = '0'; e.pct.style.fontSize = '12px'; e.bar.parentNode.style.display = 'none'; e.view(); e.fill();
+  }
+  // 영향 표: 가로 = 7개 장세, 세로 = 영향. 1.00보다 크면 점수를 키우고(초록), 작으면 줄인다(주황). 맨 아래가 전부 곱한 값
+  function updateImp(res, i) {
+    if (!impEl) return;
+    var I = B.impact(res, i), L = B.LABELS, h = '<table><tr><th></th>' + B.KEYS.map(function (k) { return '<th title="' + L[k].name + '"><i style="background:' + L[k].color + '"></i></th>'; }).join('') + '</tr>';
+    function cell(v, off) {
+      var p = Math.round((v - 1) * 100), t = !off && Math.abs(p) >= 1 ? (p > 0 ? '+' : '') + p + '%' : '·', cl = off || Math.abs(p) < 1 ? 'z' : p > 0 ? 'u' : 'd';
+      return '<td class="' + cl + '">' + t + '</td>';
+    }
+    I.rows.forEach(function (r) { h += '<tr' + (r.on ? '' : ' class="off"') + '><td class="n">' + r.name + (r.on ? '' : ' (꺼짐)') + '</td>' + B.KEYS.map(function (k) { return cell(r.mu[k], !r.on); }).join('') + '</tr>'; });
+    h += '<tr class="tt"><td class="n">전부 곱하면</td>' + B.KEYS.map(function (k) { return cell(I.total[k], false); }).join('') + '</tr></table>';
+    h += '<div class="lg">' + B.KEYS.map(function (k) { return '<span><i style="background:' + L[k].color + '"></i>' + L[k].name + '</span>'; }).join(' ') + '</div>';
+    impEl.innerHTML = h;
   }
   function pie(cv, res, idx) {
     var ctx = cv.getContext('2d'), s = cv.width, r = s / 2 - 2, a = -Math.PI / 2, i = idx == null ? res.labels.length - 1 : idx;

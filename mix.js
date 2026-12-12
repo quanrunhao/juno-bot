@@ -183,33 +183,53 @@
   }
   // 거래량 가중 밴드 중앙선의 영향
   function vwbMult(cv, vb, d, j, vol) {
-    var mu = {}, st = vb.st[j], tl = vb.tl[j], dp = tl ? (d.c[j] / tl - 1) * 100 : 0, ad = Math.abs(dp) / vol[j],
+    var mu = {}, col = {}, dst = {}, st = vb.st[j], tl = vb.tl[j], dp = tl ? (d.c[j] / tl - 1) * 100 : 0, ad = Math.abs(dp) / vol[j],
         ds = cv.dist && tl && cv.dmax > cv.dmin ? cl((ad - cv.dmin) / (cv.dmax - cv.dmin)) : 0, ss = cv.ss / 100;
     KEYS.forEach(function (x) {
-      var a = st ? Math.max(0, 1 + cv['b_' + (st < 0 ? x : MIRROR[x])] / 100 * ss) : 1, b = ds > 0 ? Math.max(0, 1 + cv['b_' + (dp < 0 ? x : MIRROR[x])] / 100 * ds) : 1;
-      mu[x] = a * b;
+      col[x] = st ? Math.max(0, 1 + cv['b_' + (st < 0 ? x : MIRROR[x])] / 100 * ss) : 1;
+      dst[x] = ds > 0 ? Math.max(0, 1 + cv['b_' + (dp < 0 ? x : MIRROR[x])] / 100 * ds) : 1;
+      mu[x] = col[x] * dst[x];
     });
-    return { mult: mu, st: st, dist: dp, dstr: ds };
+    return { mult: mu, color: col, distM: dst, st: st, dist: dp, dstr: ds };
   }
   // 봉 j의 점수에 곱할 값: (1 + b×이탈 기간 세기) × (1 + b×200선 거리 세기). b는 200선 아래 기준값이고 위일 때는 좌우 대칭
-  function durMult(cd, du, j) {
-    var mu = {};
+  function durParts(cd, du, j) {
+    var P = { dur: {}, dist: {}, rec: {} };
     KEYS.forEach(function (x) {
-      var a = du.side[j] && du.str[j] > 0 ? Math.max(0, 1 + cd['b_' + (du.side[j] < 0 ? x : MIRROR[x])] / 100 * du.str[j]) : 1,
-          b = du.dside[j] && du.dstr[j] > 0 ? Math.max(0, 1 + cd['b_' + (du.dside[j] < 0 ? x : MIRROR[x])] / 100 * du.dstr[j]) : 1;
-      mu[x] = a * b;
+      P.dur[x] = du.side[j] && du.str[j] > 0 ? Math.max(0, 1 + cd['b_' + (du.side[j] < 0 ? x : MIRROR[x])] / 100 * du.str[j]) : 1;
+      P.dist[x] = du.dside[j] && du.dstr[j] > 0 ? Math.max(0, 1 + cd['b_' + (du.dside[j] < 0 ? x : MIRROR[x])] / 100 * du.dstr[j]) : 1;
+      P.rec[x] = 1;
     });
     if (cd.rec && du.rdir[j] && du.rhold[j] >= cd.rh) {      // 회복 신호: 같은 방향 원웨이를 한 번 깎고, 그 뒤 1시간마다 같은 방향 비율을 계속 깎는다
       var dn = du.rdir[j] < 0, one = dn ? 'downOne' : 'upOne', side = dn ? ['panicSell', 'downOne', 'down'] : ['panicBuy', 'upOne', 'up'], extra = Math.floor(du.rhold[j] - cd.rh + 1e-9);
-      mu[one] *= Math.max(0, 1 - cd.ra / 100);
-      side.forEach(function (x) { mu[x] *= Math.pow(Math.max(0, 1 - cd.rr / 100), extra); });
+      P.rec[one] *= Math.max(0, 1 - cd.ra / 100);
+      side.forEach(function (x) { P.rec[x] *= Math.pow(Math.max(0, 1 - cd.rr / 100), extra); });
     }
+    return P;
+  }
+  function durMult(cd, du, j) {
+    var P = durParts(cd, du, j), mu = {};
+    KEYS.forEach(function (x) { mu[x] = P.dur[x] * P.dist[x] * P.rec[x]; });
     return mu;
   }
   // 봉 j 시점의 200선 이탈 기간 요약
   function durAt(res, j) {
     var du = res.du, cd = res.cfg.dur;
     return { vol: du.vol[j], on: cd.on, side: du.side[j], hours: du.hours[j], tier: du.tier[j], str: du.str[j], dist: du.dist[j], dstr: du.dstr[j], distOn: cd.dist, rdir: du.rdir[j], rhold: du.rhold[j], mult: durMult(cd, du, j) };
+  }
+  // 영향 표: 봉 j 시점에 각 영향이 7개 장세 점수에 곱해지는 값 (꺼진 칸은 모두 1)
+  function impact(res, j) {
+    var c = res.cfg, one = {}, rows = [], tot = {}, P = durParts(c.dur, res.du, j), V = vwbAt(res, j), R = vrbAt(res, j), x;
+    KEYS.forEach(function (k) { one[k] = 1; tot[k] = 1; });
+    function row(name, on, mu) { var r = {}; KEYS.forEach(function (k) { r[k] = on ? mu[k] : 1; tot[k] *= r[k]; }); rows.push({ name: name, on: on, mu: r }); }
+    row('200선 이탈 기간', c.dur.on, P.dur);
+    row('200선과의 거리', c.dur.on && c.dur.dist, P.dist);
+    row('회복 신호 (이빨선)', c.dur.on && c.dur.rec, P.rec);
+    row('밴드 중앙선 색', c.vwb.on, V.color);
+    row('밴드 중앙선 거리', c.vwb.on && c.vwb.dist, V.distM);
+    var vm = {}; KEYS.forEach(function (k) { vm[k] = 1; }); if (R.on) { vm.panicSell = R.mdn; vm.downOne = R.mdn; vm.panicBuy = R.mup; vm.upOne = R.mup; }
+    row('V자 반등', R.on, vm);
+    return { rows: rows, total: tot };
   }
   function vrbAt(res, j) {
     var v = res.vr, P = res.cfg.vrb; if (!v) return { on: false };
@@ -349,6 +369,6 @@
     }
     return o;
   }
-  B.DEFAULTS = DEFAULTS; B.defaults = defaults; B.merge = merge; B.analyse = analyse; B.explain = explain; B.durAt = durAt; B.watch = watch; B.vwbAt = vwbAt; B.vrbAt = vrbAt;
+  B.DEFAULTS = DEFAULTS; B.defaults = defaults; B.merge = merge; B.analyse = analyse; B.explain = explain; B.durAt = durAt; B.watch = watch; B.vwbAt = vwbAt; B.impact = impact; B.vrbAt = vrbAt;
   if (typeof module !== 'undefined' && module.exports) module.exports = B;
 })(typeof window !== 'undefined' ? window : globalThis);
