@@ -1,7 +1,7 @@
 // 내 방식 백테스트: 시드 1000달러, 기본 증거금 25달러(자리 등급에 따라 50/100), 다음 선에 닿을 때(롱은 패닉셀일 때도) 추가 매수(2차 +기본, 3차 +기본×4),
 // 증거금 −10%면 손절하되 가까운 믿을 만한 선(다음 이평선 너머)이 더 가까우면 거기서 손절. 손절 뒤 첫 진입은 기본 25달러로 복귀.
 // 사용: node tools/backtest2.js [봉=15m] [종목,..]. 주문 기능 없음. 신호는 봉 마감, 새 진입은 다음 봉 시가, 추가 매수·손절은 해당 가격에 체결된다고 본다.
-var B = require('../mix.js'), bt = require('./backtest.js');
+var B = require('../mix.js'), bt = require('./backtest.js'), IND = require('./indicators.js');
 var R2 = {
   seed: 1000, base: 25, fee: 0.0007, cap: 300,           // 합계 증거금 상한(달러)
   lev: { 'BTC-USDT-SWAP': 3, 'ETH-USDT-SWAP': 2, QQQUSDT: 2.5, SOXXUSDT: 3 },
@@ -12,6 +12,7 @@ var R2 = {
   grade: true, resetAfterLoss: true, regimeExit: true,
   volMin: 0, volH: 3, volBase: 72, volSide: 0,   // 거래량 확인: 최근 volH시간 최대 거래량 ÷ 그 앞 volBase시간 평균 ≥ volMin 이어야 진입. volSide: 1=롱만, -1=숏만, 0=둘 다
   bounce: [], bounceVol: 2, bounceExit: ['downOne'],   // 반등 롱: 이 장세들에서 직전 저점에 닿고 거래량이 bounceVol배↑일 때만 롱. 장세 반대 청산은 bounceExit 장세에서만
+  knn: null,           // 머신러닝 kNN 필터: null=끔, {N,K,addon,...}=신호 방향이 진입 방향과 같을 때만 진입(tools/indicators.js)
   conf: 1,             // 장세가 반대로 나온 봉이 연속 conf개면 청산
   be: 0, trail: null,  // be: 최대이익이 이 % 넘으면 손절을 본전으로 / trail: [시작%, 돌려줄 비율]
   keepWin: 0,          // 최대이익이 이 % 넘은 거래는 장세 반대로 자르지 않음(손절·목표·추적으로만)
@@ -28,6 +29,7 @@ function run2(d, inst, R) {
     }
     ext[nm] = a;
   });
+  var KN = R.knn ? IND.knn(d, R.knn) : null;
   ext['VWMA100'] = B.vwma(d.c, d.v, 100);   // 거래량 가중 이동평균 100선(그 봉 단위)
   function lvl(nm) { if (ext[nm]) return ext[nm]; for (var k = 0; k < mas.length; k++) if (mas[k].name === nm) return mas[k].arr; return null; }
   function fill(px, m) { var not = m * lev; pos.cost += not * R.fee / 2; var tot = pos.not + not; pos.avg = (pos.avg * pos.not + px * not) / tot; pos.not = tot; pos.m += m; }
@@ -77,6 +79,7 @@ function run2(d, inst, R) {
         if (side > 0 && d.l[i] <= L * (1 + R.touch * v) && lo > L * (1 - R.touch * v) && near) best = best || { lv: nm, L: L };
       });
       if (!best) continue;
+      if (KN && KN.sig[i] !== side) continue;     // kNN 신호가 진입 방향과 같을 때만
       if (bnc ? true : (R.volMin && (!R.volSide || R.volSide === side))) {
         var VM = bnc ? R.bounceVol : R.volMin;     // 거래량이 확 나온 뒤에만 진입
         var kv = Math.max(1, Math.round(R.volH * bph)), kb = Math.round(R.volBase * bph), mx = 0, sm = 0, z;
