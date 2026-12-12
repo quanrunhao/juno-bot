@@ -18,6 +18,7 @@
     // 200선 이탈 기간: 가격이 200선 한쪽에 머문 시간으로 등급(1·2·3티어)을 매기고, 그 세기(s1·s2·s3, %)만큼 7개 장세의 점수에 곱한다.
     // b_* = 200선 "아래"일 때 각 장세 점수에 더할 %. 200선 "위"일 때는 좌우 대칭(하락↔상승)으로 적용.
     dur: { on: true, open: false, basis: 'stay', h1: 72, h2: 24, h3: 12, tol: 2, s1: 100, s2: 60, s3: 30,
+      dist: true, dmin: 1, dmax: 8,
       b_panicSell: 20, b_downOne: 40, b_down: 40, b_range: 0, b_up: -30, b_upOne: -40, b_panicBuy: 0 },
     common: { smooth: 3, stick: 0.1, wh: 6, wr: 8 }
   };
@@ -118,9 +119,13 @@
 
   // ---- 200선 이탈 기간: 봉마다 방향(+1 위 / -1 아래), 머문 시간, 등급, 세기(0~1)
   function durEffect(d, P) {
-    var N = d.c.length, ht = B.holdTiers(d, B.sma(d.c, 200), { tol: P.tol, h1: P.h1, h2: P.h2, h3: P.h3 }), ev = ht.ev, j = 0, lastTier = null, i;
-    var out = { side: new Array(N), hours: new Array(N), tier: new Array(N), str: new Array(N) }, ST = { 0: 0, 1: P.s1 / 100, 2: P.s2 / 100, 3: P.s3 / 100 };
+    var N = d.c.length, s200 = B.sma(d.c, 200), ht = B.holdTiers(d, s200, { tol: P.tol, h1: P.h1, h2: P.h2, h3: P.h3 }), ev = ht.ev, j = 0, lastTier = null, i;
+    var out = { side: new Array(N), hours: new Array(N), tier: new Array(N), str: new Array(N), dist: new Array(N), dstr: new Array(N), dside: new Array(N) }, ST = { 0: 0, 1: P.s1 / 100, 2: P.s2 / 100, 3: P.s3 / 100 };
     function tierOf(h) { return h >= P.h1 ? 1 : h >= P.h2 ? 2 : h >= P.h3 ? 3 : 0; }
+    for (i = 0; i < N; i++) {      // 200선과의 거리(%): 멀수록 세기가 커진다 (dmin% 이하는 0, dmax% 이상은 100%)
+      var dp = s200[i] == null ? 0 : (d.c[i] / s200[i] - 1) * 100, ad = Math.abs(dp);
+      out.dist[i] = dp; out.dside[i] = dp < 0 ? -1 : dp > 0 ? 1 : 0; out.dstr[i] = P.dist && s200[i] != null && P.dmax > P.dmin ? cl((ad - P.dmin) / (P.dmax - P.dmin)) : 0;
+    }
     for (i = 0; i < N; i++) {
       if (ht.hold[i] == null) { out.side[i] = 0; out.hours[i] = 0; out.tier[i] = 0; out.str[i] = 0; continue; }
       while (j < ev.length && ev[j].i <= i) { lastTier = ev[j].tier; j++; }
@@ -130,11 +135,20 @@
     }
     return out;
   }
+  // 봉 j의 점수에 곱할 값: (1 + b×이탈 기간 세기) × (1 + b×200선 거리 세기). b는 200선 아래 기준값이고 위일 때는 좌우 대칭
+  function durMult(cd, du, j) {
+    var mu = {};
+    KEYS.forEach(function (x) {
+      var a = du.side[j] && du.str[j] > 0 ? Math.max(0, 1 + cd['b_' + (du.side[j] < 0 ? x : MIRROR[x])] / 100 * du.str[j]) : 1,
+          b = du.dside[j] && du.dstr[j] > 0 ? Math.max(0, 1 + cd['b_' + (du.dside[j] < 0 ? x : MIRROR[x])] / 100 * du.dstr[j]) : 1;
+      mu[x] = a * b;
+    });
+    return mu;
+  }
   // 봉 j 시점의 200선 이탈 기간 요약
   function durAt(res, j) {
-    var du = res.du, cd = res.cfg.dur, mu = {};
-    KEYS.forEach(function (x) { mu[x] = du.side[j] && du.str[j] > 0 ? Math.max(0, 1 + cd['b_' + (du.side[j] < 0 ? x : MIRROR[x])] / 100 * du.str[j]) : 1; });
-    return { on: cd.on, side: du.side[j], hours: du.hours[j], tier: du.tier[j], str: du.str[j], mult: mu };
+    var du = res.du, cd = res.cfg.dur;
+    return { on: cd.on, side: du.side[j], hours: du.hours[j], tier: du.tier[j], str: du.str[j], dist: du.dist[j], dstr: du.dstr[j], distOn: cd.dist, mult: durMult(cd, du, j) };
   }
   function analyse(d, cfgIn) {
     var cfg = merge(cfgIn), N = d.c.length, A = B.alligator(d), i, k, key;
@@ -163,8 +177,8 @@
     var du = durEffect(d, cfg.dur);
     if (cfg.dur.on) {
       for (i = 0; i < N; i++) {
-        if (!du.side[i] || !(du.str[i] > 0)) continue;
-        KEYS.forEach(function (x) { var b = cfg.dur['b_' + (du.side[i] < 0 ? x : MIRROR[x])] / 100; S[x][i] *= Math.max(0, 1 + b * du.str[i]); });
+        var mu = durMult(cfg.dur, du, i);
+        KEYS.forEach(function (x) { S[x][i] *= mu[x]; });
       }
     }
     // 비율로 바꾸기: 켜진 칸만, 점수+0.03 을 합 1로. 그다음 EMA로 부드럽게
@@ -241,7 +255,8 @@
     else {
       var hh = D.hours >= 48 ? f1(D.hours / 24) + '일' : f1(D.hours) + '시간';
       o.dur = [{ t: '가격이 200선 ' + (D.side > 0 ? '위' : '아래') + '에 ' + hh + '째 (' + (D.tier ? D.tier + '티어, 세기 ' + Math.round(D.str * 100) + '%' : '12시간 미만이라 영향 없음') + ')', ok: D.tier > 0 }];
-      if (D.on && D.str > 0) o.dur.push({ t: '지금 곱해지는 값: ' + B.KEYS.map(function (k) { return nm[k].name + ' ×' + (Math.round(D.mult[k] * 100) / 100); }).join(' · '), ok: true });
+      if (D.distOn) o.dur.push({ t: '200선과의 거리 ' + (D.dist >= 0 ? '+' : '') + f1(D.dist) + '% (' + c.dur.dmin + '% 이하 영향 없음, ' + c.dur.dmax + '% 이상 최대) → 세기 ' + Math.round(D.dstr * 100) + '%', ok: D.dstr > 0 });
+      if (D.on && (D.str > 0 || D.dstr > 0)) o.dur.push({ t: '지금 곱해지는 값: ' + B.KEYS.map(function (k) { return nm[k].name + ' ×' + (Math.round(D.mult[k] * 100) / 100); }).join(' · '), ok: true });
       if (!D.on) o.dur.push({ t: '꺼져 있어서 점수에 반영되지 않아요', ok: false });
     }
     return o;

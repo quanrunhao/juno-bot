@@ -41,7 +41,8 @@
     f: [{ k: 'basis', t: 'sel', pre: '등급 기준:', opts: [['stay', '지금 쪽에 머문 시간 (이탈 기간)'], ['before', '이탈 직전에 지킨 시간 (이탈·회복 등급)']] },
       NUM('h1', '1티어:', '시간 이상'), NUM('h2', '2티어:', '시간 이상'), NUM('h3', '3티어:', '시간 이상 (그 미만은 영향 없음)'), NUM('tol', '이탈 확정:', '봉 넘게 반대편에서 마감 (그 이하의 찌름은 무시)'),
       NUM('s1', '1티어 세기', '%', 10), NUM('s2', '2티어 세기', '%', 10), NUM('s3', '3티어 세기', '%', 10),
-      { k: '_h', t: 'h', pre: '200선 아래일 때 각 장세 점수에 더할 % (마이너스는 줄이기)' }].concat(DUR_KEYS.map(function (x) { return NUM('b_' + x[0], x[1], '%', 5); })) };
+      { k: 'dist', t: 'bool', pre: '200선과 가격의 거리(%)도 반영 — 기간 영향과 곱해져요' }, NUM('dmin', '거리가', '% 이하면 영향 없음', 0.5), NUM('dmax', '거리가', '% 이상이면 최대 세기 (사이는 비례)', 0.5),
+      { k: '_h', t: 'h', pre: '200선 아래일 때 각 장세 점수에 더할 % (기간·거리 모두 이 값을 씀) (마이너스는 줄이기)' }].concat(DUR_KEYS.map(function (x) { return NUM('b_' + x[0], x[1], '%', 5); })) };
   var DURMETA = { name: '200선 이탈 기간', color: '#b0b6c8' };
   function load() { try { return B.merge(JSON.parse(localStorage.getItem(KEY))); } catch (e) { return B.merge(null); } }
   function save() { clearTimeout(saveT); saveT = setTimeout(function () { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch (e) {} }, 200); }
@@ -119,8 +120,8 @@
   }
   function updateDur(res, i) {
     var e = els.dur, D = B.durAt(res, i); if (!e || !D) return;
-    e.pct.textContent = !D.on ? '꺼짐' : D.side ? (D.side > 0 ? '위 ' : '아래 ') + (D.tier ? D.tier + '티어' : '영향없음') : '-';
-    e.pct.style.minWidth = '76px'; e.bar.parentNode.style.width = '44px'; e.bar.style.width = D.on ? Math.round(D.str * 100) + '%' : '0'; e.view(); e.fill();
+    e.pct.textContent = !D.on ? '꺼짐' : D.side ? (D.side > 0 ? '위 ' : '아래 ') + (D.tier ? D.tier + '티어' : '영향없음') + (D.dstr > 0 ? ' · 거리 ' + (D.dist > 0 ? '+' : '') + (Math.round(D.dist * 10) / 10) + '%' : '') : '-';
+    e.pct.style.minWidth = '76px'; e.bar.parentNode.style.width = '44px'; e.bar.style.width = D.on ? Math.round(Math.max(D.str, D.dstr) * 100) + '%' : '0'; e.view(); e.fill();
   }
   function pie(cv, res, idx) {
     var ctx = cv.getContext('2d'), s = cv.width, r = s / 2 - 2, a = -Math.PI / 2, i = idx == null ? res.labels.length - 1 : idx;
