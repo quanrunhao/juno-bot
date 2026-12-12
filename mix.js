@@ -25,7 +25,7 @@
       b_panicSell: 5, b_downOne: 12, b_down: 15, b_range: 0, b_up: -12, b_upOne: -15, b_panicBuy: 0 },
     // V자 반등: 최근 lh시간 고점→저점 하락(변동성 mn배 이상)을 가격이 rt% 이상 되돌리고 hh시간 넘게 그 위에서 버티면, 하락 원웨이·패닉셀 점수를 cut% 낮춘다(위로 급등했다가 되돌리는 쪽은 반대로)
     vrb: { on: true, open: false, lh: 24, mn: 1, rt: 60, hh: 2, cut: 60 },
-    common: { smooth: 3, stick: 0.1, wh: 6, wr: 8, vw: 30, vfix: 0, mx: 50 }
+    common: { smooth: 3, stick: 0.1, asym: true, smUp: 6, smDn: 2, stUp: 0.2, stDn: 0.05, wh: 6, wr: 8, vw: 30, vfix: 0, mx: 50 }
   };
   var MIRROR = { panicSell: 'panicBuy', panicBuy: 'panicSell', downOne: 'upOne', upOne: 'downOne', down: 'up', up: 'down', range: 'range' };
   B.KEYS = KEYS;
@@ -276,18 +276,21 @@
     var vr = cfg.vrb.on ? vrebound(d, cfg.vrb, base) : null;
     if (vr) for (i = 0; i < N; i++) { S.panicSell[i] *= vr.mdn[i]; S.downOne[i] *= vr.mdn[i]; S.panicBuy[i] *= vr.mup[i]; S.upOne[i] *= vr.mup[i]; }
     // 비율로 바꾸기: 켜진 칸만, 점수+0.03 을 합 1로. 그다음 EMA로 부드럽게
-    var W = {}, alpha = cfg.common.smooth > 1 ? 2 / (cfg.common.smooth + 1) : 1, prev = null;
+    var W = {}, prev = null, cm = cfg.common, UPF = { up: 1, upOne: 1 }, DNF = { down: 1, downOne: 1, panicSell: 1 },
+        al = function (n) { return n > 1 ? 2 / (n + 1) : 1; }, alpha = {};
+    // 상승 계열은 천천히(길게 부드럽게), 하락 계열은 빠르게 바뀌게 한다. asym을 끄면 전부 smooth 하나로 같다.
+    KEYS.forEach(function (x) { alpha[x] = al(cm.asym ? (UPF[x] ? cm.smUp : DNF[x] ? cm.smDn : cm.smooth) : cm.smooth); });
     KEYS.forEach(function (x) { W[x] = new Array(N); });
     var labels = new Array(N), prevLab = null;
     for (i = 0; i < N; i++) {
       var sum = 0, cur = {};
       KEYS.forEach(function (x) { cur[x] = cfg[x].on ? S[x][i] + 0.03 : 0; sum += cur[x]; });
-      KEYS.forEach(function (x) { cur[x] = sum > 0 ? cur[x] / sum : 0; if (prev) cur[x] = alpha * cur[x] + (1 - alpha) * prev[x]; W[x][i] = cur[x]; });
+      KEYS.forEach(function (x) { cur[x] = sum > 0 ? cur[x] / sum : 0; if (prev) cur[x] = alpha[x] * cur[x] + (1 - alpha[x]) * prev[x]; W[x][i] = cur[x]; });
       prev = cur;
       if (sum === 0) { labels[i] = 'none'; prevLab = null; continue; }
       var best = null;
       PRI.forEach(function (x) { if (cfg[x].on && (best === null || cur[x] > cur[best] + 1e-12)) best = x; });
-      if (prevLab && cfg[prevLab].on && cur[prevLab] + cfg.common.stick >= cur[best]) best = prevLab;   // 박빙이면 직전 장세 유지(깜빡임 방지)
+      if (prevLab && cfg[prevLab].on && cur[prevLab] + (cm.asym ? (UPF[prevLab] ? cm.stUp : DNF[prevLab] ? cm.stDn : cm.stick) : cm.stick) >= cur[best]) best = prevLab;   // 박빙이면 직전 장세 유지(깜빡임 방지)
       labels[i] = prevLab = best;
     }
     var ev = [];

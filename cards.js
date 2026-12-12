@@ -118,7 +118,7 @@
     wrap.appendChild(ce('div', 'cds-h', '↓ 영향 한눈에 보기 (지금 이 시점에 각 장세 점수에 곱해지는 값)')).style.margin = '12px 0 4px';
     impEl = ce('div', 'imp'); wrap.appendChild(impEl);
     var cm = ce('div', 'cmn');
-    var s1 = ce('span', '', '비율 부드럽게 '), i1 = ce('input'), s2 = ce('span', '', '바뀜 방지 '), i2 = ce('input'), s3 = ce('span', '', '주의 문구: 비교 '), i3 = ce('input'), i4 = ce('input'), s4 = ce('span', '', '변동성: 최근 '), i5 = ce('input'), i6 = ce('input'), s5 = ce('span', '', '복합 장세: 횡보장과 하락장(상승장)이 1·2위이고 2위가 1위의 '), i7 = ce('input');
+    var s1 = ce('span', '', '비율 부드럽게 '), i1 = ce('input'), s2 = ce('span', '', '바뀜 방지 '), i2 = ce('input'), s3 = ce('span', '', '주의 문구: 비교 '), i3 = ce('input'), i4 = ce('input'), s4 = ce('span', '', '변동성: 최근 '), i5 = ce('input'), i6 = ce('input'), s6 = ce('span', '', ''), s5 = ce('span', '', '복합 장세: 횡보장과 하락장(상승장)이 1·2위이고 2위가 1위의 '), i7 = ce('input');
     i1.type = 'number'; i1.step = 1; i1.value = cfg.common.smooth; s1.appendChild(i1); s1.appendChild(document.createTextNode('봉'));
     i2.type = 'number'; i2.step = 0.05; i2.value = cfg.common.stick; s2.appendChild(i2); s2.appendChild(document.createTextNode(' (1·2위 비율 차가 이보다 작으면 직전 장세 유지)'));
     i1.addEventListener('change', function () { var v = parseFloat(i1.value); if (v === v) { cfg.common.smooth = v; fire(); } });
@@ -133,7 +133,14 @@
     i6.addEventListener('change', function () { var v = parseFloat(i6.value); if (v === v && v >= 0) { cfg.common.vfix = v; fire(); } });
     i7.type = 'number'; i7.step = 5; i7.value = cfg.common.mx; s5.appendChild(i7); s5.appendChild(document.createTextNode('% 이상이면 "횡보 하락장/횡보 상승장"으로 표시 (0이면 끔)'));
     i7.addEventListener('change', function () { var v = parseFloat(i7.value); if (v === v && v >= 0) { cfg.common.mx = v; fire(); } });
-    cm.appendChild(s1); cm.appendChild(s2); cm.appendChild(s3); cm.appendChild(s4); cm.appendChild(s5); host.appendChild(cm);
+    (function () {      // 상승·하락 비대칭: 상승 계열은 느리게, 하락 계열은 빠르게
+      var cb = ce('input'); cb.type = 'checkbox'; cb.checked = cfg.common.asym; cb.addEventListener('change', function () { cfg.common.asym = cb.checked; fire(); });
+      var lab = ce('label'); lab.appendChild(cb); lab.appendChild(document.createTextNode(' 상승은 느리게·하락은 빠르게  '));
+      function nb(k, step, pre, post) { var i = ce('input'); i.type = 'number'; i.step = step; i.value = cfg.common[k]; i.addEventListener('change', function () { var v = parseFloat(i.value); if (v === v && v >= 0) { cfg.common[k] = v; fire(); } }); lab.appendChild(document.createTextNode(pre)); lab.appendChild(i); lab.appendChild(document.createTextNode(post)); }
+      nb('smUp', 1, '상승 계열 부드럽게 ', '봉, '); nb('smDn', 1, '하락 계열 ', '봉, '); nb('stUp', 0.05, '상승 바뀜 방지 ', ', '); nb('stDn', 0.05, '하락 ', ' (상승 계열=상승장·상승 원웨이, 하락 계열=하락장·하락 원웨이·패닉셀)');
+      s6.appendChild(lab);
+    })();
+    cm.appendChild(s1); cm.appendChild(s2); cm.appendChild(s3); cm.appendChild(s4); cm.appendChild(s5); cm.appendChild(s6); host.appendChild(cm);
     bo.addEventListener('click', function () { B.KEYS.concat(EXTRA).forEach(function (k) { cfg[k].open = true; els[k].view(); els[k].fill(); }); save(); });
     bc.addEventListener('click', function () { B.KEYS.concat(EXTRA).forEach(function (k) { cfg[k].open = false; els[k].view(); }); save(); });
     br.addEventListener('click', function () { if (confirm((sym || '이 종목') + '의 기준을 모두 기본값으로 되돌릴까요?')) { cfg = B.merge(null); build(host); fire(); } });
