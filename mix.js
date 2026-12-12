@@ -28,6 +28,9 @@
     // 횡보 박스: 최근 lh시간 고저폭이 변동성의 bw배 이하면 그 고점~저점을 박스로 잡고, 종가가 박스 밖 mg배 이상 나가면 끝낸다. 박스가 이어진 시간으로 티어(1·2·3)를 매기고(거래량이 낮으면 한 칸 위, 아니면 한 칸 아래),
     // 그 세기만큼 횡보장 점수를 br% 키우고 원웨이·패닉 점수를 bo% 낮춘다. 큰 하락(하락 원웨이 때 고점→저점 하락이 변동성의 pdm배 이상이었고, 그 뒤 pdh시간 이내이며 가격이 그 하락폭의 rc%까지 못 돌아옴) 뒤의 횡보는 '간보기'라서 하락 쪽은 bp%만 낮춘다(상승 뒤는 반대).
     box: { on: true, open: false, lh: 24, bw: 0.5, mg: 0.25, vol: true, vh: 12, vd: 30, vlow: 0.7, h1: 48, h2: 24, h3: 12, s1: 100, s2: 60, s3: 30, br: 30, bo: 20, pd: true, pdh: 504, rc: 60, pdm: 3, bp: 50 },
+    // 내 선: 직접 그은 저항선/지지선(items). 종가가 선을 tol배 넘어 벗어나면 돌파/이탈 → 그 방향 점수 brk%↑ 반대 방향 brk%↓(돌파한 뒤 hold시간에 걸쳐 사라짐).
+    // 아직 못 넘고 선에 nd배 안으로 붙으면 저항 앞에선 상승 원웨이·패닉바이를, 지지 위에선 하락 원웨이·패닉셀을 near%까지 낮춘다
+    lines: { on: true, items: [], brk: 30, near: 15, nd: 0.5, tol: 0.15, hold: 72 },
     common: { smooth: 3, stick: 0.1, asym: true, smUp: 6, smDn: 2, stUp: 0.2, stDn: 0.05, wh: 6, wr: 8, vw: 30, vfix: 0, mx: 50 }
   };
   var MIRROR = { panicSell: 'panicBuy', panicBuy: 'panicSell', downOne: 'upOne', upOne: 'downOne', down: 'up', up: 'down', range: 'range' };
@@ -108,6 +111,37 @@
       o.post[i] = o.postAll[i];
     }
     return o;
+  }
+  // ---- 내 선: items[{k:'res'|'sup', t1,p1,t2,p2, on}] (시간·가격으로 저장, 봉 종류와 무관). 선은 t2 이후 봉부터 평가한다
+  function lineCalc(d, L, base) {
+    var N = d.c.length, items = (L.items || []).filter(function (x) { return x.on !== false && x.t2 > x.t1; }), mu = new Array(N), txt = new Array(N), bph = N > 1 ? 3600 / (d.t[1] - d.t[0]) : 12, st = [], i, q, k, m;
+    if (!items.length) return null;
+    for (q = 0; q < items.length; q++) st.push(-1);
+    for (i = 0; i < N; i++) {
+      var v = (base.vol[i] != null ? base.vol[i] : 3.4) * d.c[i] / 100, o = {}, tx = [];
+      KEYS.forEach(function (x) { o[x] = 1; });
+      for (q = 0; q < items.length; q++) {
+        var it = items[q], res = it.k === 'res';
+        if (d.t[i] < it.t2) { st[q] = -1; continue; }
+        var ln = it.p1 + (it.p2 - it.p1) * (d.t[i] - it.t1) / (it.t2 - it.t1), dist = (d.c[i] - ln) / v, sg = res ? 1 : -1, brk = sg * dist > L.tol;
+        if (brk) {
+          if (st[q] < 0) st[q] = i;
+          var hrs = (i - st[q]) / bph, s = cl(sg * dist / 1) * cl(1 - hrs / Math.max(1, L.hold)), g = L.brk / 100 * s;
+          var up = res ? ['up', 'upOne', 'panicBuy'] : ['down', 'downOne', 'panicSell'], dn = res ? ['down', 'downOne', 'panicSell'] : ['up', 'upOne', 'panicBuy'];
+          for (m = 0; m < 3; m++) { o[up[m]] *= 1 + g; o[dn[m]] *= Math.max(0.05, 1 - g); }
+          if (s > 0.05) tx.push((res ? '저항선 돌파' : '지지선 이탈') + ' ' + Math.round(hrs * 10) / 10 + '시간째');
+        } else {
+          st[q] = -1;
+          if (Math.abs(dist) <= L.nd && sg * dist > -L.nd) {
+            var f = L.near / 100 * (1 - Math.abs(dist) / L.nd), t2 = res ? ['upOne', 'panicBuy'] : ['downOne', 'panicSell'];
+            for (m = 0; m < 2; m++) o[t2[m]] *= Math.max(0.05, 1 - f);
+            tx.push((res ? '저항선' : '지지선') + ' ' + (res ? '앞' : '위') + ' ' + Math.abs(Math.round(dist * 10) / 10) + '배 거리');
+          }
+        }
+      }
+      mu[i] = o; txt[i] = tx;
+    }
+    return { mu: mu, txt: txt };
   }
   function boxMult(cb, bx, j) {
     var mu = {}, s = bx.on[j] ? bx.str[j] : 0, p = bx.post[j], x;
@@ -276,6 +310,7 @@
     row('밴드 중앙선 색', c.vwb.on, V.color);
     row('밴드 중앙선 거리', c.vwb.on && c.vwb.dist, V.distM);
     row('횡보 박스', c.box.on, boxAt(res, j).mult);
+    if (res.ln) row('내 선', c.lines.on, res.ln.mu[j]);
     var vm = {}; KEYS.forEach(function (k) { vm[k] = 1; }); if (R.on) { vm.panicSell = R.mdn; vm.downOne = R.mdn; vm.panicBuy = R.mup; vm.upOne = R.mup; }
     row('V자 반등', R.on, vm);
     return { rows: rows, total: tot };
@@ -328,6 +363,8 @@
     }
     var bx = boxState(d, cfg.box, base, du, o1.info, o2.info, { side: du.side, hours: du.hours, h1: cfg.dur.h1 });
     if (cfg.box.on) for (i = 0; i < N; i++) { var bm = boxMult(cfg.box, bx, i); KEYS.forEach(function (x) { S[x][i] *= bm[x]; }); }
+    var ln = cfg.lines.on ? lineCalc(d, cfg.lines, base) : null;
+    if (ln) for (i = 0; i < N; i++) KEYS.forEach(function (x) { S[x][i] *= ln.mu[i][x]; });
     var vr = cfg.vrb.on ? vrebound(d, cfg.vrb, base) : null;
     if (vr) for (i = 0; i < N; i++) { S.panicSell[i] *= vr.mdn[i]; S.downOne[i] *= vr.mdn[i]; S.panicBuy[i] *= vr.mup[i]; S.upOne[i] *= vr.mup[i]; }
     // 비율로 바꾸기: 켜진 칸만, 점수+0.03 을 합 1로. 그다음 EMA로 부드럽게
@@ -350,12 +387,13 @@
     }
     var ev = [];
     for (i = 1; i < N; i++) if (labels[i] !== labels[i - 1]) ev.push({ i: i, from: labels[i - 1], to: labels[i] });
-    return { bph: N > 1 ? 3600 / (d.t[1] - d.t[0]) : 12, cfg: cfg, A: A, base: base, S: S, W: W, labels: labels, ev: ev, info: info, du: du, vb: vb, vr: vr, bx: bx, dd: d, dur: durAt({ cfg: cfg, du: du }, N - 1), R: { down: Rdn, up: Rup } };
+    return { bph: N > 1 ? 3600 / (d.t[1] - d.t[0]) : 12, cfg: cfg, A: A, base: base, S: S, W: W, labels: labels, ev: ev, info: info, du: du, vb: vb, vr: vr, bx: bx, ln: ln, dd: d, dur: durAt({ cfg: cfg, du: du }, N - 1), R: { down: Rdn, up: Rup } };
   }
 
   // 대표 장세 옆에 붙일 주의 문구: 최근 wh시간 사이 비율이 wr%p 이상 오르고 지금 12% 이상인 장세를 알려 준다. 대표 장세가 빠르게 줄고 있으면 그것도 알려 준다
   function watch(res, i) {
     var c = res.cfg.common, nb = Math.max(1, Math.round(c.wh * (res.bph || 12))), j = Math.max(0, i - nb), cur = res.labels[i], out = [], L = B.LABELS, rise = c.wr / 100;
+    if (res.ln && res.cfg.lines.on && res.ln.txt[i]) res.ln.txt[i].forEach(function (t) { out.push({ key: 'line', d: 10, t: '내 선: ' + t }); });
     var bxa = boxAt(res, i);
     if (bxa.on && bxa.act && bxa.tier > 0) out.push({ key: 'range', d: 9, t: (bxa.post < 0 ? '큰 하락 뒤 ' + (Math.round(bxa.hours * 10) / 10) + '시간째 횡보 (간보기) · 박스 하단 이탈 시 재하락 주의' : bxa.post > 0 ? '큰 상승 뒤 ' + (Math.round(bxa.hours * 10) / 10) + '시간째 횡보 (간보기) · 박스 상단 이탈 시 되돌림 주의' : '같은 가격대 ' + (Math.round(bxa.hours * 10) / 10) + '시간째 (' + Math.round(bxa.lo) + ' ~ ' + Math.round(bxa.hi) + ') · ' + bxa.tier + '티어') });
     else if (bxa.on && bxa.exit) out.push({ key: 'range', d: 9, t: '박스 ' + (bxa.exit > 0 ? '상단 위로 이탈했어요 · 상승 쪽 주의' : '하단 아래로 이탈했어요 · 하락 쪽 주의') });

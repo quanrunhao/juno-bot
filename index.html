@@ -48,10 +48,9 @@
       <span><label><input id="rsi" type="checkbox" checked> 하단: RSI</label> 기간 <input id="rsip" type="number" value="14" style="width:52px"></span>
       <span><label><input id="curOn" type="checkbox" checked> 세로선(그때의 장세 비율)</label></span>
       <span><label><input id="boxOn" type="checkbox" checked> 횡보 박스 선</label></span>
-      <span><label><input id="trOn" type="checkbox" checked> 자동 추세선</label> 스윙 <input id="trLh" type="number" value="4" min="1" style="width:46px">시간</span>
-      <span><label><input id="ewOn" type="checkbox" checked> 엘리엇 파동(1~5)</label> 반전 <input id="ewK" type="number" value="0.8" step="0.1" min="0.1" style="width:52px">배 <span style="color:#8a90a0">(변동폭의 몇 배 되돌리면 방향 전환)</span></span>
-      <span id="ewInfo" style="display:block;width:100%;color:#8a90a0;font-size:12px"></span>
-      <span id="trInfo" style="display:block;width:100%;color:#8a90a0;font-size:12px"></span>
+      <span id="myLn"><b>내 선</b> <select id="lnKind"><option value="res">저항선</option><option value="sup">지지선</option></select> <button id="lnDraw" type="button">선 긋기</button> <button id="lnClear" type="button">모두 지우기</button>
+        돌파 영향 <input id="lnBrk" type="number" value="30" style="width:48px">% · 근접 영향 <input id="lnNear" type="number" value="15" style="width:48px">% · 유지 <input id="lnHold" type="number" value="72" style="width:52px">시간
+        <span id="lnMsg" style="color:#5b9dff"></span><span id="lnList" style="display:block;color:#8a90a0;font-size:12px"></span></span>
       <span><label><input id="strip" type="checkbox" checked> 하단: 장세 비율 띠</label></span>
       <span><label><input id="ma" type="checkbox" checked> 이평선 보기</label> <b style="color:#ffeb3b">SMA 20</b> · <b style="color:#ff9800">50</b> · <b style="color:#f44336">200</b> · <b style="color:#fff">VWMA 100</b></span>
       <span><label><input id="vb" type="checkbox" checked> 거래량 가중 밴드 중앙선(점선)</label> 추세 <input id="vl" type="number" value="24"> 평활 <input id="vs" type="number" value="14"> 폭 <input id="vm" type="number" value="1" step="0.1"></span>
@@ -88,9 +87,6 @@
     autoscaleInfoProvider: function () { return { priceRange: { minValue: 0, maxValue: 100 } }; } });
   [30, 70].forEach(function (v) { rsiS.createPriceLine({ price: v, color: 'rgba(138,144,160,0.5)', lineWidth: 1, lineStyle: 2, axisLabelVisible: false }); });
   chart.priceScale('rsi').applyOptions({ visible: false });
-  function trSeries() { return chart.addLineSeries({ lineWidth: 2, lineStyle: 0, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }); }
-  var trRes = trSeries(), trSup = trSeries(), trPV = null, trKey = '';
-  var ewS = chart.addLineSeries({ color: '#ffd54f', lineWidth: 1, lineStyle: 0, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }), ewZZ = null, ewKey = '', ewL13 = trSeries(), ewL24 = trSeries();
   var boxHi = chart.addLineSeries({ color: '#9aa3b8', lineWidth: 1, lineStyle: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }), boxLo = chart.addLineSeries({ color: '#9aa3b8', lineWidth: 1, lineStyle: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
   var jaw = line('#2196f3'), teeth = line('#ef5350'), lips = line('#26a69a');
   var vwbS = chart.addLineSeries({ color: '#5cf0d7', lineWidth: 2, lineStyle: LightweightCharts.LineStyle.Dashed, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
@@ -121,52 +117,43 @@
   function fmt(t) { var d = new Date(t * 1000); return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
 
   // 상태 카드·원 그래프·오른쪽 칸을 봉 i 시점 값으로 채운다 (세로선을 옮기면 그 시점, 아니면 최신)
-  // 자동 추세선: 세로선 시점까지 확정된 스윙 고점/저점으로 긋고, 오른쪽 끝(최신 봉)까지 이어 그린다. 깨진 선은 깨진 곳까지만 회색으로
-  function drawTrend(res, i) {
-    var d = data, info = $('trInfo');
-    if (!$('trOn').checked || !d || d.c.length < 60) { trRes.setData([]); trSup.setData([]); info.textContent = ''; return; }
-    var T = B.trendDefaults(); T.lh = Math.max(1, +$('trLh').value || 4);
-    var key = d.t.length + ':' + d.t[0] + ':' + T.lh; if (trPV === null || trKey !== key) { trPV = B.trendPivots(d, T); trKey = key; }
-    var x = B.trendAt(d, trPV, res.base, i, T), txt = [];
-    [[x.res, trRes, '#ff7043'], [x.sup, trSup, '#26c6da']].forEach(function (a) {
-      var ln = a[0], s = a[1];
-      if (!ln) { s.setData([]); return; }
-      var e = ln.broken !== null ? ln.broken : i, col = ln.broken !== null ? '#6b7385' : a[2];
-      s.applyOptions({ color: col, lineWidth: ln.touches >= 3 ? 3 : 2, lineStyle: ln.broken !== null ? 2 : 0 });
-      s.setData([{ time: d.t[ln.i1], value: ln.p1 }, { time: d.t[e], value: ln.p1 + ln.slope * (e - ln.i1) }]);
-      txt.push(B.trendText(ln));
-    });
-    info.textContent = txt.join('  /  ');
+  // ---- 내 선: 차트에서 두 점을 눌러 직접 긋는다(저항선/지지선). 시간·가격으로 저장하고 종목별로 기억한다. 점수에도 반영된다(mix.js lineCalc)
+  var LNKEY = 'junobot.lines.v1.', ln = { sym: null, items: [], brk: 30, near: 15, hold: 72 }, lnSeries = [], lnPend = null, lnMode = false;
+  function lnLoad() {
+    var sym = $('sym').value; if (ln.sym === sym) return;
+    ln = { sym: sym, items: [], brk: 30, near: 15, hold: 72 };
+    try { var o = JSON.parse(localStorage.getItem(LNKEY + sym) || 'null'); if (o) { ln.items = o.items || []; ln.brk = o.brk != null ? o.brk : 30; ln.near = o.near != null ? o.near : 15; ln.hold = o.hold != null ? o.hold : 72; } } catch (e) {}
+    $('lnBrk').value = ln.brk; $('lnNear').value = ln.near; $('lnHold').value = ln.hold;
   }
-  // 엘리엇 파동: 세로선 시점까지의 스윙에서 규칙을 통과하는 최근 임펄스를 번호(1~5)로 표시한다. 0은 시작점
-  function drawWave(res, i) {
-    var d = data, info = $('ewInfo');
-    if (!$('ewOn').checked || !d || d.c.length < 60) { ewS.setData([]); ewS.setMarkers([]); ewL13.setData([]); ewL24.setData([]); info.textContent = ''; return; }
-    var K = Math.max(0.1, +$('ewK').value || 0.8), key = d.t.length + ':' + d.t[0] + ':' + K;
-    if (ewZZ === null || ewKey !== key) { ewZZ = B.zigzag(d, res.base, K); ewKey = key; }
-    var im = B.impulseAt(d, ewZZ, i);
-    info.textContent = B.impulseText(im);
-    ewL13.setData([]); ewL24.setData([]);
-    if (!im) { ewS.setData([]); ewS.setMarkers([]); return; }
-    var col = im.up ? '#80cbc4' : '#ef9a9a';
-    ewS.applyOptions({ color: col });
-    ewS.setData(im.pts.map(function (p) { return { time: d.t[p.i], value: p.p }; }));
-    var ls = B.impulseLines(d, im, i), extra = '';
-    ls.forEach(function (l) {
-      var s = l.kind === '24' ? ewL24 : ewL13, e = l.broken !== null ? l.broken : i, vv = (res.base.vol[i] || 3.4) * d.c[i] / 100, q;
-      function far(x) { return Math.abs(l.p1 + l.slope * (x - l.i1) - d.c[x]) > 0.1 * d.c[x]; }      // 선이 가격에서 너무 멀어지면 그 부분은 그리지 않는다(가격축이 찌그러지는 것을 막음)
-      var st = l.i1; for (q = l.i2; q >= l.i1; q--) { if (far(q)) { st = q + 1; break; } }
-      for (q = l.i2 + 1; q <= e; q++) { if (far(q)) { e = q - 1; break; } }
-      if (st > e) { s.setData([]); return; }
-      s.applyOptions({ color: l.broken !== null ? '#6b7385' : col, lineWidth: 1, lineStyle: 2 });
-      s.setData([{ time: d.t[st], value: l.p1 + l.slope * (st - l.i1) }, { time: d.t[e], value: l.p1 + l.slope * (e - l.i1) }]);
-      if (l.kind === '24') extra = l.broken !== null ? ' · 2-4선 ' + (im.up ? '이탈' : '돌파') + ' → ' + (im.waves >= 5 ? '5파 종료' : '5파 진행 약화') + ' 후보' : ' · 2-4선 유지 중';
+  function lnSave() { try { localStorage.setItem(LNKEY + ln.sym, JSON.stringify({ items: ln.items, brk: ln.brk, near: ln.near, hold: ln.hold })); } catch (e) {} }
+  function cfgWithLines() {
+    lnLoad(); var c = JunoCards.cfg(); c.lines = c.lines || {};
+    c.lines.items = ln.items; c.lines.brk = ln.brk; c.lines.near = ln.near; c.lines.hold = ln.hold; c.lines.on = true; return c;
+  }
+  function lnRender() {
+    var d = data; lnSeries.forEach(function (s) { chart.removeSeries(s); }); lnSeries = [];
+    if (!d || !d.t.length) return;
+    var last = d.t[d.t.length - 1];
+    ln.items.forEach(function (it) {
+      if (it.on === false) return;
+      var s = chart.addLineSeries({ color: it.k === 'res' ? '#ff9100' : '#00e5ff', lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }), e = last, pe = it.p1 + (it.p2 - it.p1) * (e - it.t1) / (it.t2 - it.t1);
+      s.setData([{ time: Math.max(it.t1, d.t[0]), value: it.p1 + (it.p2 - it.p1) * (Math.max(it.t1, d.t[0]) - it.t1) / (it.t2 - it.t1) }, { time: e, value: pe }]); lnSeries.push(s);
     });
-    info.textContent += extra;
-    ewS.setMarkers(im.pts.map(function (p) { return { time: d.t[p.i], position: p.up ? 'aboveBar' : 'belowBar', shape: 'circle', color: col, text: String(p.n) + (p.prov ? '?' : '') }; }));
+    $('lnList').innerHTML = ln.items.map(function (it, k) {
+      var pe = it.p1 + (it.p2 - it.p1) * (last - it.t1) / (it.t2 - it.t1);
+      return '<span style="margin-right:12px"><label><input type="checkbox" data-k="' + k + '" class="lnOn"' + (it.on === false ? '' : ' checked') + '> ' + (it.k === 'res' ? '저항선' : '지지선') + ' ' + fmt(it.t1) + '~ (지금 ' + Math.round(pe) + ')</label> <a href="#" data-k="' + k + '" class="lnDel" style="color:#ef5350">삭제</a></span>';
+    }).join('');
+  }
+  function lnPick(p) {         // 선 긋기 모드에서 차트를 누르면 점을 찍는다
+    if (!lnMode || !p || !p.time || !p.point || !data) return false;
+    var pr = candle.coordinateToPrice(p.point.y), t = data.t[idxAt(p.time)]; if (pr == null) return true;
+    if (!lnPend) { lnPend = { t: t, p: pr }; $('lnMsg').textContent = '두 번째 점을 눌러 주세요'; return true; }
+    var a = lnPend, b = { t: t, p: pr }; lnPend = null; lnMode = false; $('lnDraw').textContent = '선 긋기'; $('lnMsg').textContent = '';
+    if (a.t === b.t) { $('lnMsg').textContent = '두 점의 시간이 같아요. 다시 그어 주세요'; return true; }
+    if (a.t > b.t) { var x = a; a = b; b = x; }
+    ln.items.push({ k: $('lnKind').value, t1: a.t, p1: a.p, t2: b.t, p2: b.p, on: true }); lnSave(); draw(); return true;
   }
   function showAt(res, i) {
-    drawTrend(res, i); drawWave(res, i);
     var L = B.LABELS, k0 = res.labels[i], top = B.KEYS.filter(function (k) { return res.cfg[k].on; }).sort(function (a, b) { return res.W[b][i] - res.W[a][i]; }).slice(0, 3);
     var s = $('state'); s.style.borderLeftColor = L[k0].color;
     var mx = B.mixAt(res, i), hd = mx || L[k0];
@@ -180,7 +167,7 @@
   }
 
   function draw() {
-    if (!data) return; var d = data, res = B.analyse(d, JunoCards.cfg()), N = d.c.length, i = N - 1, L = B.LABELS;
+    if (!data) return; var d = data, res = B.analyse(d, cfgWithLines()), N = d.c.length, i = N - 1, L = B.LABELS;
     candle.setData(d.t.map(function (t, k) { return { time: t, open: d.o[k], high: d.h[k], low: d.l[k], close: d.c[k] }; }));
     function ln(s, a) { var o = []; a.forEach(function (v, k) { if (v != null) o.push({ time: d.t[k], value: v }); }); s.setData(o); }
     ln(jaw, res.A.jaw); ln(teeth, res.A.teeth); ln(lips, res.A.lips);
@@ -222,7 +209,7 @@
         if ($('boxOn').checked && bx.on[k]) { var col = bx.post[k] < 0 ? '#ff9f43' : bx.post[k] > 0 ? '#4db6ac' : '#9aa3b8'; hiD.push({ time: d.t[k], value: bx.hi[k], color: col }); loD.push({ time: d.t[k], value: bx.lo[k], color: col }); ph = bx.hi[k]; pl = bx.lo[k]; }
         else { var gh = nxH[k] != null ? nxH[k] : ph, gl = nxL[k] != null ? nxL[k] : pl; if (gh != null) { hiD.push({ time: d.t[k], value: gh, color: CLR }); loD.push({ time: d.t[k], value: gl, color: CLR }); } }
       }
-      boxHi.setData(hiD); boxLo.setData(loD);
+      boxHi.setData(hiD); boxLo.setData(loD); lnRender();
     })();
     lastRes = res; shownI = -1; placeCur(); if (shownI === -1) showAt(res, i);
     $('log').innerHTML = '<b>최근 장세 변화</b>' + res.ev.slice(-14).reverse().map(function (e) {
@@ -257,7 +244,7 @@
     hd.addEventListener('mousedown', down); hd.addEventListener('touchstart', down);
     window.addEventListener('mousemove', move); window.addEventListener('touchmove', move, { passive: false }); window.addEventListener('mouseup', up); window.addEventListener('touchend', up);
     hd.addEventListener('dblclick', function () { curT = null; placeCur(); });            // 두 번 누르면 다시 최신을 따라감
-    chart.subscribeClick(function (p) { if (p && p.time && data) { curT = data.t[idxAt(p.time)]; placeCur(); } });
+    chart.subscribeClick(function (p) { if (lnPick(p)) return; if (p && p.time && data) { curT = data.t[idxAt(p.time)]; placeCur(); } });
     chart.timeScale().subscribeVisibleTimeRangeChange(placeCur);
     $('curOn').addEventListener('change', function () { shownI = -1; placeCur(); if (shownI === -1 && lastRes) showAt(lastRes, data.t.length - 1); });
   })();
@@ -272,7 +259,12 @@
     sync();
   })();
   JunoCards.init($('cardsHost'), draw, $('sym').value);
-  ['vol', 'rsi', 'rsip', 'boxOn', 'trOn', 'trLh', 'ewOn', 'ewK', 'strip', 'vb', 'vl', 'vs', 'vm', 'ma'].forEach(function (id) { $(id).addEventListener('change', draw); });
+  $('lnDraw').addEventListener('click', function () { lnMode = !lnMode; lnPend = null; $('lnDraw').textContent = lnMode ? '취소' : '선 긋기'; $('lnMsg').textContent = lnMode ? '차트에서 첫 번째 점을 눌러 주세요' : ''; });
+  $('lnClear').addEventListener('click', function () { if (ln.items.length && confirm('이 종목의 내 선을 모두 지울까요?')) { ln.items = []; lnSave(); draw(); } });
+  ['lnBrk', 'lnNear', 'lnHold'].forEach(function (id) { $(id).addEventListener('change', function () { ln.brk = +$('lnBrk').value || 0; ln.near = +$('lnNear').value || 0; ln.hold = +$('lnHold').value || 72; lnSave(); draw(); }); });
+  $('lnList').addEventListener('click', function (e) { var t = e.target; if (t.className === 'lnDel') { e.preventDefault(); ln.items.splice(+t.getAttribute('data-k'), 1); lnSave(); draw(); } });
+  $('lnList').addEventListener('change', function (e) { var t = e.target; if (t.className === 'lnOn') { ln.items[+t.getAttribute('data-k')].on = t.checked; lnSave(); draw(); } });
+  ['vol', 'rsi', 'rsip', 'boxOn', 'strip', 'vb', 'vl', 'vs', 'vm', 'ma'].forEach(function (id) { $(id).addEventListener('change', draw); });
   $('more').addEventListener('click', loadMore); $('reload').addEventListener('click', load);
   $('sym').addEventListener('change', function () { JunoCards.setSymbol($('sym').value); data = null; load(); }); $('bar').addEventListener('change', function () { data = null; load(); });
   load(); setInterval(load, 60000);
