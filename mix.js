@@ -25,7 +25,7 @@
       b_panicSell: 5, b_downOne: 12, b_down: 15, b_range: 0, b_up: -12, b_upOne: -15, b_panicBuy: 0 },
     // V자 반등: 최근 lh시간 고점→저점 하락(변동성 mn배 이상)을 가격이 rt% 이상 되돌리고 hh시간 넘게 그 위에서 버티면, 하락 원웨이·패닉셀 점수를 cut% 낮춘다(위로 급등했다가 되돌리는 쪽은 반대로)
     vrb: { on: true, open: false, lh: 24, mn: 1, rt: 60, hh: 2, cut: 60 },
-    common: { smooth: 3, stick: 0.1, wh: 6, wr: 8, vw: 30, vfix: 0 }
+    common: { smooth: 3, stick: 0.1, wh: 6, wr: 8, vw: 30, vfix: 0, mx: 50 }
   };
   var MIRROR = { panicSell: 'panicBuy', panicBuy: 'panicSell', downOne: 'upOne', upOne: 'downOne', down: 'up', up: 'down', range: 'range' };
   B.KEYS = KEYS;
@@ -310,6 +310,15 @@
     if (cur !== 'none' && res.cfg[cur].on && res.W[cur][j] - res.W[cur][i] >= rise * 1.5) out.push({ key: cur, d: 0, t: L[cur].name + ' 비율이 ' + c.wh + '시간 전 ' + pc(res.W[cur][j]) + '% → 지금 ' + pc(res.W[cur][i]) + '%로 줄고 있어요 · 장세가 바뀔 수 있어요' });
     return out;
   }
+  // 복합 장세: 횡보장과 하락장(상승장)이 1·2위이고 2위 비율이 1위의 mx% 이상이면 '횡보 하락장'(횡보 상승장)으로 부른다. 대표 장세(label)는 그대로 두고 이름만 덧붙인다.
+  function mixAt(res, i) {
+    var c = res.cfg, mx = c.common.mx, L = B.LABELS, rows = KEYS.filter(function (k) { return c[k].on; }).sort(function (a, b) { return res.W[b][i] - res.W[a][i]; }), a = rows[0], b = rows[1];
+    if (!(mx > 0) || !a || !b || res.labels[i] === 'none' || res.W[a][i] <= 0 || res.W[b][i] < res.W[a][i] * mx / 100) return null;
+    var p = [a, b].sort().join('|');
+    if (p === 'down|range') return { key: 'rangeDown', name: '횡보 하락장', color: L.down.color, guide: '박스 안에서 흔들리며 아래로 기운 장 · 저항 자리 숏 위주, 박스 하단 이탈 주의 (임시 기준)', a: a, b: b };
+    if (p === 'range|up') return { key: 'rangeUp', name: '횡보 상승장', color: L.up.color, guide: '박스 안에서 흔들리며 위로 기운 장 · 지지 자리 롱 위주, 박스 상단 이탈 주의 (임시 기준)', a: a, b: b };
+    return null;
+  }
   // 마지막 봉 기준으로, 각 칸의 기준에 지금 값이 얼마인지 글로 풀어 준다 (칸을 펼쳤을 때 보여줌)
   function explain(res, idx) {
     var i = idx == null ? res.labels.length - 1 : idx, c = res.cfg, o = {}, f1 = function (x) { return (Math.round(x * 10) / 10).toFixed(1); };
@@ -369,6 +378,6 @@
     }
     return o;
   }
-  B.DEFAULTS = DEFAULTS; B.defaults = defaults; B.merge = merge; B.analyse = analyse; B.explain = explain; B.durAt = durAt; B.watch = watch; B.vwbAt = vwbAt; B.impact = impact; B.vrbAt = vrbAt;
+  B.DEFAULTS = DEFAULTS; B.defaults = defaults; B.merge = merge; B.analyse = analyse; B.explain = explain; B.durAt = durAt; B.watch = watch; B.vwbAt = vwbAt; B.mixAt = mixAt; B.impact = impact; B.vrbAt = vrbAt;
   if (typeof module !== 'undefined' && module.exports) module.exports = B;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -115,7 +115,9 @@
   function showAt(res, i) {
     var L = B.LABELS, k0 = res.labels[i], top = B.KEYS.filter(function (k) { return res.cfg[k].on; }).sort(function (a, b) { return res.W[b][i] - res.W[a][i]; }).slice(0, 3);
     var s = $('state'); s.style.borderLeftColor = L[k0].color;
-    s.innerHTML = '<canvas id="pie" width="96" height="96"></canvas><h2 style="color:' + L[k0].color + '">' + L[k0].name + '</h2><p>' + L[k0].guide + '</p><p>' +
+    var mx = B.mixAt(res, i), hd = mx || L[k0];
+    s.style.borderLeftColor = hd.color;
+    s.innerHTML = '<canvas id="pie" width="96" height="96"></canvas><h2 style="color:' + hd.color + '">' + hd.name + '</h2><p>' + hd.guide + '</p><p>' +
       top.map(function (k) { return L[k].name + ' ' + Math.round(res.W[k][i] * 100) + '%'; }).join(' · ') + '</p>' +
       B.watch(res, i).map(function (w) { return '<p style="color:#ffb74d">⚠ ' + w.t + '</p>'; }).join('') +
       (curT == null || i === data.t.length - 1 ? '' : '<p style="color:#5b9dff">▮ 세로선 시점 ' + fmt(data.t[i]) + '</p>');
@@ -174,7 +176,8 @@
     if (i !== shownI) { shownI = i; showAt(res, i); }
     var k0 = res.labels[i], rows = B.KEYS.map(function (k) { return [k, res.W[k][i]]; }).filter(function (r) { return res.cfg[r[0]].on; }).sort(function (a, b) { return b[1] - a[1]; });
     bx.className = 'bx' + (x > W - 230 ? ' l' : '');
-    bx.innerHTML = '<span class="t">' + fmt(data.t[i]) + (curT == null ? ' · 최신' : '') + ' · ' + Math.round(data.c[i]) + '</span><h4 style="color:' + L[k0].color + '">' + L[k0].name + '</h4>' +
+    var mxl = B.mixAt(res, i);
+    bx.innerHTML = '<span class="t">' + fmt(data.t[i]) + (curT == null ? ' · 최신' : '') + ' · ' + Math.round(data.c[i]) + '</span><h4 style="color:' + (mxl || L[k0]).color + '">' + (mxl || L[k0]).name + '</h4>' +
       rows.map(function (r) { return '<span class="r"><i style="background:' + L[r[0]].color + '"></i>' + L[r[0]].name + '<em>' + Math.round(r[1] * 100) + '%</em></span>'; }).join('');
   }
   function moveTo(px) {
