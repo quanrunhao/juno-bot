@@ -142,6 +142,31 @@
     return o;
   }
   // ---- 롱·숏 추천: 지금 장세 비율(내 선·200선·밴드·박스 등이 이미 반영된 것)로 어느 쪽을 얼마나 적극적으로 볼지 계산한다. 표시용이며 주문은 하지 않는다
+  // ---- 자리 후보: 추세와 따로, 가격이 받침·저항(20/50/200선, 내 선)에 닿아 있는 자리를 찾아 손절(그 선 바로 반대쪽)과 목표(최근 48시간 반대 끝)로 손익비를 계산한다.
+  //      가격이 선 아래에서 닿으면 숏 후보(저항 시험), 선 위에서 닿으면 롱 후보(지지 시험). 장세와 맞는지도 같이 알려준다(역추세는 작게)
+  B.setups = function (res, i) {
+    var d = res.dd, p = d.c[i], v = (res.base.vol[i] != null ? res.base.vol[i] : 3.4) * p / 100, bph = res.bph || 12, nb = Math.max(1, Math.round(1 * bph)), n48 = Math.round(48 * bph), t = d.t[i], lv = [], out = [], k, W = res.W,
+        dnS = W.down[i] + W.downOne[i] + W.panicSell[i], upS = W.up[i] + W.upOne[i] + W.panicBuy[i], ow = res.cfg.pos.ow;
+    (res.mas || []).forEach(function (m) { if (m.arr[i] != null) lv.push({ p: m.arr[i], n: m.name }); });
+    ((res.cfg.lines && res.cfg.lines.items) || []).forEach(function (x) { if (x.on !== false && x.t2 > x.t1 && t >= x.t2) lv.push({ p: x.p1 + (x.p2 - x.p1) * (t - x.t1) / (x.t2 - x.t1), n: '내 선' }); });
+    var hi1 = -1e18, lo1 = 1e18, hiB = -1e18, loB = 1e18, hi6 = -1e18, lo6 = 1e18, n6 = Math.max(2, Math.round(6 * bph));
+    for (k = Math.max(0, i - nb + 1); k <= i; k++) { if (d.h[k] > hi1) hi1 = d.h[k]; if (d.l[k] < lo1) lo1 = d.l[k]; }
+    for (k = Math.max(0, i - n6 + 1); k <= i; k++) { if (d.h[k] > hi6) hi6 = d.h[k]; if (d.l[k] < lo6) lo6 = d.l[k]; }
+    for (k = Math.max(0, i - n48 + 1); k <= i; k++) { if (d.h[k] > hiB) hiB = d.h[k]; if (d.l[k] < loB) loB = d.l[k]; }
+    lv.forEach(function (L) {
+      var dist = (p - L.p) / v, side = 0, stop, tgt, far;
+      if (dist < 0 && -dist <= 0.3 && L.p - lo6 >= 0.5 * v) {      // 선 아래에서 닿음(최근 6시간 동안 선까지 0.5배 이상 올라옴) → 숏 후보
+        side = -1; stop = Math.max(L.p, hi1) + 0.3 * v; far = p - loB; tgt = far >= 0.8 * v ? loB : p - 2 * v;
+      } else if (dist >= 0 && dist <= 0.3 && hi6 - L.p >= 0.5 * v) {   // 선 위에서 닿음(최근 6시간 동안 선보다 0.5배 이상 위에 있었음) → 롱 후보
+        side = 1; stop = Math.min(L.p, lo1) - 0.3 * v; far = hiB - p; tgt = far >= 0.8 * v ? hiB : p + 2 * v;
+      }
+      if (!side) return;
+      var risk = Math.max(0.3 * v, side > 0 ? p - stop : stop - p), rew = side > 0 ? tgt - p : p - tgt, match = side < 0 ? dnS : upS, one = side < 0 ? W.upOne[i] >= ow : W.downOne[i] >= ow;
+      out.push({ side: side, level: L.n, lp: L.p, gap: Math.abs(dist), stop: stop, target: tgt, tref: far >= 0.8 * v ? '최근 48시간 ' + (side > 0 ? '고점' : '저점') : '변동폭 2배', rr: rew / risk, match: match, blocked: one });
+    });
+    out.sort(function (a, b) { return b.rr - a.rr; });
+    return out.slice(0, 2);
+  };
   B.riskReward = function (res, i, side) {
     var d = res.dd, p = d.c[i], v = (res.base.vol[i] != null ? res.base.vol[i] : 3.4) * p / 100, nb = Math.max(1, Math.round(24 * (res.bph || 12))), n48 = nb * 2, c = [], k, lo = 1e18, hi = -1e18, it, val, t = d.t[i];
     (res.mas || []).forEach(function (m) { if (m.arr[i] != null) c.push({ p: m.arr[i], n: m.name }); });
@@ -179,6 +204,9 @@
     var p = B.position(res, i), col = p.verdict === '롱 위주' ? '#26a69a' : p.verdict === '숏 위주' ? '#ef5350' : '#9aa3b8';
     return '<div style="margin:8px 0 2px;clear:both"><div style="display:flex;justify-content:space-between;font-size:12px;color:#8a90a0"><span>롱 ' + p.long + '%</span><b style="color:' + col + ';font-size:14px">컴퓨터 추천: ' + p.verdict + ' · 진입 의욕 ' + p.strength + '%</b><span>숏 ' + p.short + '%</span></div>' +
       '<div style="display:flex;height:10px;border-radius:5px;overflow:hidden;background:#2a2f3c;margin-top:3px"><i style="width:' + p.long + '%;background:#26a69a"></i><i style="width:' + p.short + '%;background:#ef5350"></i></div>' +
+      (function () { var S = B.setups(res, i); if (!S.length) return ''; return '<div style="font-size:12px;color:#b0b6c8;margin-top:3px">자리 후보 ▸ ' + S.map(function (x) {
+        var note = x.blocked ? '반대쪽 원웨이라 금지' : x.match >= 0.4 ? '장세와 일치' : '장세와 불일치(' + (x.side < 0 ? '하락' : '상승') + ' 계열 ' + Math.round(x.match * 100) + '%) → 작게·참고만';
+        return '<b style="color:' + (x.side > 0 ? '#26a69a' : '#ef5350') + '">' + (x.side > 0 ? '롱' : '숏') + '</b> ' + x.level + (x.side > 0 ? ' 지지' : ' 저항') + ' 시험 (' + x.gap.toFixed(1) + '배) · 손절 ' + Math.round(x.stop) + ' · 목표 ' + Math.round(x.target) + ' [' + x.tref + '] · 손익비 <b>' + x.rr.toFixed(1) + '</b> · ' + note; }).join('<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;') + '</div>'; })() +
       '<div style="font-size:12px;color:#8a90a0;margin-top:3px">' + (p.rr ? '예상 손익비 <b style="color:' + (p.rr.rr >= 2 ? '#26a69a' : p.rr.rr >= 1.2 ? '#ffb74d' : '#ef5350') + '">' + p.rr.rr.toFixed(1) + '</b> (' + (p.rr.side > 0 ? '롱' : '숏') + ' 기준 · 손절 ' + Math.round(p.rr.stop) + ' [' + p.rr.ref + ' ' + (p.rr.side > 0 ? '아래' : '위') + '] · 목표 ' + Math.round(p.rr.target) + ' [' + p.rr.tref + ']) · ' : '') + p.why.join(' · ') + ' <span style="opacity:.7">(참고용 · 주문 아님)</span></div></div>';
   };
   // ---- 내 선: items[{t1,p1,t2,p2, on}] (시간·가격으로 저장, 봉 종류와 무관). 선은 t2 이후 봉부터 평가한다. 저항선/지지선을 따로 정하지 않는다:
