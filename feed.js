@@ -1,17 +1,28 @@
-/* OKX 5분봉 받기(화면 공용, 옛 브라우저용 문법). 받은 봉은 종목별로 모아 두고, 새로고침은 최근 것만 합치고, 과거는 버튼으로 더 받는다. */
+/* OKX(코인) · Bybit(QQQUSDT 같은 주식 선물, 이름에 '-'가 없는 것) 봉 받기(화면 공용, 옛 브라우저용 문법). 받은 봉은 종목별로 모아 두고, 새로고침은 최근 것만 합치고, 과거는 버튼으로 더 받는다. */
 (function (root) {
   'use strict';
-  var BASE = 'https://www.okx.com/api/v5/market/', MAX = 30000, S = {};
+  var BASE = 'https://www.okx.com/api/v5/market/', BYB = 'https://api.bybit.com/v5/market/kline', MAX = 30000, S = {},
+      BI = { '5m': ['5', 300000], '15m': ['15', 900000], '1H': ['60', 3600000], '4H': ['240', 14400000] };
+  function isBybit(inst) { return inst.indexOf('-') < 0; }
   function get(url) {
     return new Promise(function (res, rej) {
       var x = new XMLHttpRequest(); x.open('GET', url); x.timeout = 15000;
       x.onload = function () { try { res(JSON.parse(x.responseText)); } catch (e) { rej(new Error('응답을 읽지 못했어요')); } };
-      x.onerror = x.ontimeout = function () { rej(new Error('OKX에 연결하지 못했어요')); }; x.send();
+      x.onerror = x.ontimeout = function () { rej(new Error((url.indexOf('bybit') > 0 ? 'Bybit' : 'OKX') + '에 연결하지 못했어요')); }; x.send();
     });
   }
   function st(inst, bar) { var k = inst + '|' + bar; return S[k] || (S[k] = { map: {}, cursor: null, done: false, n: 0 }); }
   function page(inst, bar, path, after) {
     var s = st(inst, bar);
+    if (isBybit(inst)) {      // Bybit: 최신이 앞, [시작ms, 시, 고, 저, 종, 거래량, 거래대금]. 아직 진행 중인 봉은 뺀다
+      var bi = BI[bar];
+      return get(BYB + '?category=linear&symbol=' + inst + '&interval=' + bi[0] + '&limit=300' + (after ? '&end=' + (after - 1) : '')).then(function (j) {
+        if (j.retCode !== 0) throw new Error(j.retMsg || '받기 실패');
+        var L = j.result.list || [], now = new Date().getTime();
+        L.forEach(function (r) { if (+r[0] + bi[1] <= now && !s.map[r[0]]) { s.map[r[0]] = [r[0], r[1], r[2], r[3], r[4], r[5]]; s.n++; } });
+        return L.length ? L[L.length - 1][0] : null;
+      });
+    }
     return get(BASE + path + '?instId=' + inst + '&bar=' + bar + '&limit=300' + (after ? '&after=' + after : '')).then(function (j) {
       if (j.code !== '0') throw new Error(j.msg || '받기 실패');
       j.data.forEach(function (r) { if (r[8] === '1' && !s.map[r[0]]) { s.map[r[0]] = r; s.n++; } });
