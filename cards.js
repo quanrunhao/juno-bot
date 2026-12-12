@@ -15,10 +15,10 @@
     '.cmn{margin:8px 14px 0;color:#8a90a0;font-size:13px}.cmn input{width:56px;background:#171b24;color:#e8eaf0;border:1px solid #262b38;border-radius:6px;padding:4px 6px;font-size:14px}' +
     '.cmn span{display:inline-block;margin-right:14px}.cds-h{margin:0 14px 6px;color:#8a90a0;font-size:13px}.cds-h button{background:#171b24;color:#e8eaf0;border:1px solid #262b38;border-radius:6px;padding:3px 9px;font-size:13px;margin-left:6px;cursor:pointer}';
   var NUM = function (k, pre, post, step) { return { k: k, t: 'num', pre: pre, post: post || '', step: step || 1 }; };
-  var PANIC = function (dn) { return [NUM('pw', '최근', '봉 동안'), NUM('pk', '가격이 ATR의', '배 이상 ' + (dn ? '하락' : '상승'), 0.5), NUM('pv', '그 사이 거래량이 평소(20봉 평균)의', '배 이상', 0.5), NUM('cool', '조건이 끝나도', '봉 동안 서서히 줄어듦')]; };
+  var PANIC = function (dn) { return [NUM('pw', '최근', '봉 동안'), NUM('pk', '가격이 ATR의', '배 이상 ' + (dn ? '하락' : '상승'), 0.5), NUM('pv', '그 사이 거래량이 평소(20봉 평균)의', '배 이상', 0.5), NUM('cool', '조건이 끝나도', '봉 동안 서서히 줄어듦'), NUM('rk', dn ? 'RSI가' : 'RSI가 (100 − 이 값) 이상,', dn ? '이하일수록 (0이면 끔)' : '예) 25 → 75 이상일수록 (0이면 끔)', 1), NUM('rp', 'RSI 기간', '봉')]; };
   var ONEW = function (dn) { return [NUM('n', '최근', '봉 중'), NUM('m', '', '봉 이상이 세 선 ' + (dn ? '아래' : '위') + '에서 마감'), { k: 'order', t: 'bool', pre: '선 순서 정렬 필요 (' + (dn ? '입술<이빨<턱' : '입술>이빨>턱') + ')' },
     NUM('sk', '턱 기울기 ≥', 'ATR/12봉 (0이면 끔)', 0.25), NUM('gk', '입 벌림 ≥', 'ATR (0이면 끔)', 0.25), NUM('vk', '거래량 ≥ 평소의', '배 (0이면 끔)', 0.1),
-    { k: 'brk', t: 'sel', pre: '해제:', post: '', opts: [['close', '턱을 종가로 돌파'], ['touch', '턱을 꼬리로 터치']] }, NUM('hold', '위 조건이', '봉 연속이면 해제'), NUM('cool', '해제 후', '봉 쉬기'), NUM('minMin', '시작~해제가', '분 이하면 없던 일로 (0이면 끔)')]; };
+    { k: 'brk', t: 'sel', pre: '해제:', post: '', opts: [['close', '턱을 종가로 돌파'], ['touch', '턱을 꼬리로 터치']] }, NUM('hold', '위 조건이', '봉 연속이면 해제'), NUM('cool', '해제 후', '봉 쉬기'), NUM('minMin', '시작~해제가', '분 이하면 없던 일로 (0이면 끔)'), NUM('rk', dn ? '느린 RSI가' : '느린 RSI가 (100 − 이 값) 이상,', dn ? '이하일수록 (0이면 끔)' : '예) 40 → 60 이상일수록 (0이면 끔)'), NUM('rn', '느린 RSI 기간', '봉 (5분봉 168봉=14시간)')]; };
   var CARDS = {
     panicSell: { desc: '짧은 시간에 가격이 급락하고 거래량이 터질 때.', f: PANIC(true) },
     downOne: { desc: '눌림 없이 선 아래로 가파르게 내려가는 장. 숏만 허용, 롱 차단.', f: ONEW(true) },

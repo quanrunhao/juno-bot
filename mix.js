@@ -5,15 +5,15 @@
   var B = (typeof module !== 'undefined' && module.exports) ? require('./core.js') : root.JunoBot;
   var KEYS = ['panicSell', 'downOne', 'down', 'range', 'up', 'upOne', 'panicBuy'];   // 화면에 보이는 순서
   var PRI = ['panicSell', 'panicBuy', 'downOne', 'upOne', 'down', 'up', 'range'];     // 점수가 같을 때의 우선순위
-  var ONE = { n: 12, m: 10, order: true, sk: 3.25, gk: 2, vk: 2.2, cool: 12, minMin: 30, brk: 'close', hold: 1 };
+  var ONE = { n: 12, m: 10, order: true, sk: 3.25, gk: 2, vk: 2.2, cool: 12, minMin: 30, brk: 'close', hold: 1, rn: 168, rk: 40 };
   var DEFAULTS = {
-    panicSell: { on: true, open: false, pw: 6, pk: 5, pv: 3, cool: 6 },
+    panicSell: { on: true, open: false, pw: 6, pk: 5, pv: 3, cool: 6, rp: 14, rk: 25 },
     downOne: Object.assign({ on: true, open: false }, ONE),
     down: { on: true, open: false, flat: 1 },
     range: { on: true, open: false },
     up: { on: true, open: false, flat: 1 },
     upOne: Object.assign({ on: true, open: false }, ONE),
-    panicBuy: { on: true, open: false, pw: 6, pk: 5, pv: 3, cool: 6 },
+    panicBuy: { on: true, open: false, pw: 6, pk: 5, pv: 3, cool: 6, rp: 14, rk: 25 },
     // 200선 이탈 기간: 가격이 200선 한쪽에 머문 시간으로 등급(1·2·3티어)을 매기고, 그 세기(s1·s2·s3, %)만큼 7개 장세의 점수에 곱한다.
     // b_* = 200선 "아래"일 때 각 장세 점수에 더할 %. 200선 "위"일 때는 좌우 대칭(하락↔상승)으로 적용.
     dur: { on: true, open: false, basis: 'stay', h1: 72, h2: 24, h3: 12, tol: 2, s1: 100, s2: 60, s3: 30,
@@ -34,6 +34,7 @@
 
   // ---- 원웨이 점수(한 방향): 기준 5개가 각각 얼마나 가까운지의 기하평균. 이미 시작된 원웨이는 0.85 이상으로 유지(해제 규칙이 끝낼 때까지)
   function onewayScore(d, A, P, dir, R, base) {
+    var rs = P.rk > 0 ? B.rsi(d.c, P.rn) : null;
     var N = d.c.length, out = new Array(N), info = new Array(N), vs = B.sma(d.v, P.n), i, k, SW = 12, dn = dir === 'down';
     for (i = 0; i < N; i++) {
       var jw = A.jaw[i];
@@ -48,27 +49,29 @@
           wide = (dn ? jw - A.lips[i] : A.lips[i] - jw) / base.a[i],
           vol = vs[i] != null && base.vl[i] > 0 ? vs[i] / base.vl[i] : 0,
           ord = dn ? (A.lips[i] < A.teeth[i] && A.teeth[i] < jw) : (A.lips[i] > A.teeth[i] && A.teeth[i] > jw);
-      var comp = [cl(cnt / P.m), P.sk > 0 ? cl(steep / P.sk) : 1, P.gk > 0 ? cl(wide / P.gk) : 1, P.vk > 0 ? cl(vol / P.vk) : 1, P.order ? (ord ? 1 : 0.3) : 1], g = 1;
+      var comp = [cl(cnt / P.m), P.sk > 0 ? cl(steep / P.sk) : 1, P.gk > 0 ? cl(wide / P.gk) : 1, P.vk > 0 ? cl(vol / P.vk) : 1, P.order ? (ord ? 1 : 0.3) : 1], g = 1, rv = rs ? rs[i] : null;
+      if (rs) comp.push(rv == null ? 1 : cl((dn ? (50 - rv) / (50 - P.rk) : (rv - 50) / (50 - P.rk))));
       for (k = 0; k < comp.length; k++) g *= Math.max(0.02, comp[k]);
       var soft = Math.pow(g, 1 / comp.length);
       out[i] = R[i].s === dir ? Math.max(soft, 0.85) : soft * 0.9;
-      info[i] = { cnt: cnt, steep: steep, wide: wide, vol: vol, ord: ord, active: R[i].s === dir };
+      info[i] = { cnt: cnt, steep: steep, wide: wide, vol: vol, ord: ord, rsi: rv, active: R[i].s === dir };
     }
     return { s: out, info: info };
   }
   // ---- 패닉 점수: 가격 변동(ATR 배수)과 거래량 배수를 같이 본다. 조건이 끝나도 cool봉 동안 서서히 줄어든다
   function panicScore(d, P, dir, base) {
-    var N = d.c.length, out = new Array(N), info = new Array(N), last = -1e9, i, j;
+    var N = d.c.length, out = new Array(N), info = new Array(N), last = -1e9, i, j, rs = P.rk > 0 ? B.rsi(d.c, P.rp) : null;
     for (i = 0; i < N; i++) {
       var chg = 0, vm = 0, raw = 0;
       if (i >= P.pw && base.a[i] != null && base.va[i] != null && base.va[i] > 0) {
         chg = (d.c[i] - d.c[i - P.pw]) / base.a[i];
         for (j = i - P.pw + 1; j <= i; j++) vm = Math.max(vm, d.v[j] / base.va[i]);
         raw = Math.sqrt(cl((dir === 'down' ? -chg : chg) / P.pk) * cl(vm / P.pv));
+        if (rs && rs[i] != null) { var rc = dir === 'down' ? (50 - rs[i]) / (50 - P.rk) : (rs[i] - 50) / (50 - P.rk); raw = Math.pow(raw * raw * Math.max(0.02, cl(rc)), 1 / 3); }
       }
       if (raw >= 0.999) last = i;
       out[i] = Math.max(raw, P.cool > 0 ? cl(1 - (i - last) / (P.cool + 1)) : 0);
-      info[i] = { chg: chg, vm: vm };
+      info[i] = { chg: chg, vm: vm, rsi: rs ? rs[i] : null };
     }
     return { s: out, info: info };
   }
@@ -145,7 +148,7 @@
     var i = res.labels.length - 1, c = res.cfg, o = {}, f1 = function (x) { return (Math.round(x * 10) / 10).toFixed(1); };
     ['panicSell', 'panicBuy'].forEach(function (k) {
       var x = res.info[k][i], P = c[k], sg = k === 'panicSell' ? -1 : 1;
-      o[k] = x ? [{ t: '최근 ' + P.pw + '봉 가격 변동 ' + f1(x.chg) + ' ATR (기준 ' + (sg * P.pk) + ')', ok: sg * x.chg >= P.pk }, { t: '거래량 최대 ' + f1(x.vm) + '배 (기준 ' + P.pv + '배)', ok: x.vm >= P.pv }] : [];
+      o[k] = x ? [{ t: '최근 ' + P.pw + '봉 가격 변동 ' + f1(x.chg) + ' ATR (기준 ' + (sg * P.pk) + ')', ok: sg * x.chg >= P.pk }, { t: '거래량 최대 ' + f1(x.vm) + '배 (기준 ' + P.pv + '배)', ok: x.vm >= P.pv }].concat(P.rk > 0 && x.rsi != null ? [{ t: 'RSI(' + P.rp + ') ' + f1(x.rsi) + ' (기준 ' + (sg < 0 ? P.rk + ' 이하' : (100 - P.rk) + ' 이상') + ')', ok: sg < 0 ? x.rsi <= P.rk : x.rsi >= 100 - P.rk }] : []) : [];
     });
     ['downOne', 'upOne'].forEach(function (k) {
       var x = res.info[k][i], P = c[k], dn = k === 'downOne';
@@ -155,6 +158,7 @@
       if (P.gk > 0) L.push({ t: '입 벌림 ' + f1(x.wide) + ' ATR (기준 ' + P.gk + ')', ok: x.wide >= P.gk });
       if (P.vk > 0) L.push({ t: '거래량 평소의 ' + f1(x.vol) + '배 (기준 ' + P.vk + '배)', ok: x.vol >= P.vk });
       if (P.order) L.push({ t: '선 순서 ' + (x.ord ? '정렬됨' : '정렬 안 됨'), ok: x.ord });
+      if (P.rk > 0 && x.rsi != null) L.push({ t: '느린 RSI(' + P.rn + ') ' + f1(x.rsi) + ' (기준 ' + (dn ? P.rk + ' 이하' : (100 - P.rk) + ' 이상') + ')', ok: dn ? x.rsi <= P.rk : x.rsi >= 100 - P.rk });
       L.push({ t: x.active ? '지금 원웨이 진행 중 (턱 돌파 시 해제)' : '지금 원웨이 아님', ok: x.active });
       o[k] = L;
     });

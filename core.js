@@ -27,6 +27,13 @@
     }
     return o;
   }
+  function rsi(c, p) {            // 와일더 RSI: 상승폭·하락폭의 평활 평균(rma)으로 계산
+    var n = c.length, up = new Array(n).fill(0), dn = new Array(n).fill(0), i, o = new Array(n).fill(null);
+    for (i = 1; i < n; i++) { var df = c[i] - c[i - 1]; up[i] = df > 0 ? df : 0; dn[i] = df < 0 ? -df : 0; }
+    var ru = rma(up.slice(1), p), rd = rma(dn.slice(1), p);
+    for (i = 0; i < ru.length; i++) if (ru[i] != null) o[i + 1] = rd[i] === 0 ? 100 : 100 - 100 / (1 + ru[i] / rd[i]);
+    return o;
+  }
   function alligator(d, P) {
     P = Object.assign({ jl: 13, jo: 8, tl: 8, to: 5, ll: 5, lo: 3 }, P || {});
     var m = d.h.map(function (h, i) { return (h + d.l[i]) / 2; });
@@ -186,6 +193,6 @@
     }
     return out;
   }
-  var api = { rma: rma, sma: sma, vwma: vwma, atr: atr, alligator: alligator, regime: regime, classify: classify, vwb: vwb, holdTiers: holdTiers, LABELS: LABELS };
+  var api = { rma: rma, sma: sma, vwma: vwma, rsi: rsi, atr: atr, alligator: alligator, regime: regime, classify: classify, vwb: vwb, holdTiers: holdTiers, LABELS: LABELS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.JunoBot = api;
 })(typeof window !== 'undefined' ? window : globalThis);

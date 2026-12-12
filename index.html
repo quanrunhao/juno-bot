@@ -37,6 +37,7 @@
   <div id="left">
     <div id="rules">
       <span><label><input id="vol" type="checkbox" checked> 하단: 거래량</label></span>
+      <span><label><input id="rsi" type="checkbox" checked> 하단: RSI</label> 기간 <input id="rsip" type="number" value="14" style="width:52px"></span>
       <span><label><input id="strip" type="checkbox" checked> 하단: 장세 비율 띠</label></span>
       <span><label><input id="ma" type="checkbox" checked> 이평선 보기</label> <b style="color:#ffeb3b">SMA 20</b> · <b style="color:#ff9800">50</b> · <b style="color:#f44336">200</b> · <b style="color:#fff">VWMA 100</b></span>
       <span><label><input id="vb" type="checkbox" checked> 거래량 가중 밴드 중앙선(점선)</label> 추세 <input id="vl" type="number" value="24"> 평활 <input id="vs" type="number" value="14"> 폭 <input id="vm" type="number" value="1" step="0.1"></span>
@@ -68,6 +69,11 @@
   var volS = chart.addHistogramSeries({ priceScaleId: 'vol', priceLineVisible: false, lastValueVisible: false, priceFormat: { type: 'volume' } });
   var volAvg = chart.addLineSeries({ priceScaleId: 'vol', color: 'rgba(255,255,255,0.85)', lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
   chart.priceScale('vol').applyOptions({ visible: false });
+  // 하단 RSI: 0~100 고정, 30·70 기준선
+  var rsiS = chart.addLineSeries({ priceScaleId: 'rsi', color: '#c792ea', lineWidth: 1, priceLineVisible: false, lastValueVisible: true, crosshairMarkerVisible: false,
+    autoscaleInfoProvider: function () { return { priceRange: { minValue: 0, maxValue: 100 } }; } });
+  [30, 70].forEach(function (v) { rsiS.createPriceLine({ price: v, color: 'rgba(138,144,160,0.5)', lineWidth: 1, lineStyle: 2, axisLabelVisible: false }); });
+  chart.priceScale('rsi').applyOptions({ visible: false });
   var jaw = line('#2196f3'), teeth = line('#ef5350'), lips = line('#26a69a');
   var vwbS = chart.addLineSeries({ color: '#5cf0d7', lineWidth: 2, lineStyle: LightweightCharts.LineStyle.Dashed, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
   var ma20 = line('#ffeb3b'), ma50 = line('#ff9800'), ma200 = line('#f44336'), vw100 = line('#ffffff');
@@ -111,6 +117,10 @@
     var showVol = $('vol').checked, bm = 0.01;
     chart.priceScale('mix').applyOptions({ scaleMargins: { top: 1 - (bm + 0.12), bottom: bm } }); if (showStrip) bm += 0.14;
     chart.priceScale('vol').applyOptions({ scaleMargins: { top: 1 - (bm + 0.15), bottom: bm } }); if (showVol) bm += 0.17;
+    var showRsi = $('rsi').checked;
+    chart.priceScale('rsi').applyOptions({ scaleMargins: { top: 1 - (bm + 0.15), bottom: bm } }); if (showRsi) bm += 0.17;
+    var ro = []; if (showRsi) B.rsi(d.c, Math.max(2, +$('rsip').value || 14)).forEach(function (v, k) { if (v != null) ro.push({ time: d.t[k], value: v }); });
+    rsiS.setData(ro);
     chart.priceScale('right').applyOptions({ scaleMargins: { top: 0.05, bottom: Math.max(0.08, bm + 0.02) } });
     volS.setData(showVol ? d.t.map(function (t, k) { return { time: t, value: d.v[k], color: d.c[k] >= d.o[k] ? 'rgba(38,166,154,0.65)' : 'rgba(239,83,80,0.65)' }; }) : []);
     var va = B.sma(d.v, 20), vo = []; if (showVol) va.forEach(function (v, k) { if (v != null) vo.push({ time: d.t[k], value: v }); });
@@ -138,7 +148,7 @@
       return '<div style="color:' + L[e.to].color + '">' + fmt(d.t[e.i]) + ' · ' + L[e.from].name + ' → ' + L[e.to].name + '</div>'; }).join('');
   }
   JunoCards.init($('cardsHost'), draw);
-  ['vol', 'strip', 'vb', 'vl', 'vs', 'vm', 'ma'].forEach(function (id) { $(id).addEventListener('change', draw); });
+  ['vol', 'rsi', 'rsip', 'strip', 'vb', 'vl', 'vs', 'vm', 'ma'].forEach(function (id) { $(id).addEventListener('change', draw); });
   $('more').addEventListener('click', loadMore); $('reload').addEventListener('click', load);
   $('sym').addEventListener('change', function () { data = null; load(); }); $('bar').addEventListener('change', function () { data = null; load(); });
   load(); setInterval(load, 60000);
