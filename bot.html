@@ -24,7 +24,7 @@
   <h1>Juno <i>Bot</i> · 장세 감시 (관찰 모드, 주문 없음)</h1>
   <div id="state"><h2>불러오는 중…</h2><p></p></div>
   <div class="row">
-    <span>봉 <select id="bar"><option value="5m">5분봉</option><option value="15m">15분봉</option></select></span>
+    <span>봉 <select id="bar"><option value="5m">5분봉</option><option value="15m">15분봉</option><option value="1H">1시간봉</option><option value="4H">4시간봉</option></select></span>
     <span>종목 <select id="sym"><option>BTC-USDT-SWAP</option><option>ETH-USDT-SWAP</option></select></span>
     <button id="snd">🔔 소리 켜기 (한 번 눌러야 해요)</button>
   </div>
@@ -55,7 +55,7 @@
     actx = actx || new AC(); if (actx.resume) actx.resume(); beep(1); this.textContent = '🔔 소리 켜짐';
   });
   function fmt(t) { var d = new Date(t * 1000); return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
-  function moreLabel() { $('more').textContent = '⏪ 과거 더 불러오기 (+' + (Math.round(900 * ($('bar').value === '15m' ? 15 : 5) / 1440 * 10) / 10) + '일)'; }
+  function moreLabel() { $('more').textContent = '⏪ 과거 더 불러오기 (+' + (Math.round(900 * ({ '5m': 5, '15m': 15, '1H': 60, '4H': 240 }[$('bar').value]) / 1440 * 10) / 10) + '일)'; }
   function setSpan() {
     var d = data, i = JunoFeed.info($('sym').value, $('bar').value); if (!d || !d.t.length) return;
     var a = new Date(d.t[0] * 1000), days = Math.round((d.t[d.t.length - 1] - d.t[0]) / 86400 * 10) / 10;

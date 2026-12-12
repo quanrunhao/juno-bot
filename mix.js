@@ -6,7 +6,7 @@
   var KEYS = ['panicSell', 'downOne', 'down', 'range', 'up', 'upOne', 'panicBuy'];   // 화면에 보이는 순서
   var PRI = ['panicSell', 'panicBuy', 'downOne', 'upOne', 'down', 'up', 'range'];     // 점수가 같을 때의 우선순위
   var ONE = { n: 12, m: 10, order: true, sk: 3.25, gk: 2, vk: 2.2, cool: 12, minMin: 30, brk: 'close', hold: 1, rn: 168, rk: 0,
-    short: false, multi: true, rh: 48, rx: 8, dx: 6, bf: 0.4, vh: 1.2, th: 0.7, eh: 1, em: 0 };
+    short: false, multi: true, rh: 48, rx: 10, dx: 6, bf: 0.4, vh: 1.2, th: 0.7, eh: 1, em: 0 };
   var DEFAULTS = {
     panicSell: { on: true, open: false, pw: 6, pk: 5, pv: 3, cool: 6, rp: 14, rk: 25 },
     downOne: Object.assign({ on: true, open: false }, ONE),
@@ -157,6 +157,8 @@
       S.range.push(cl(1 - Math.abs(gap) / fAvg));
       info.trend.push({ gap: gap, below: d.c[i] < base.s50[i] });
     }
+    // 원웨이는 하락장(상승장)의 극단이라서, 원웨이 점수가 높으면 같은 방향 일반 장세 점수를 깎아 둘이 겹쳐 이기지 못하는 일을 막는다
+    for (i = 0; i < N; i++) { S.down[i] *= 1 - 0.7 * S.downOne[i]; S.up[i] *= 1 - 0.7 * S.upOne[i]; S.range[i] *= 1 - 0.5 * Math.max(S.downOne[i], S.upOne[i]); }
     // 200선 이탈 기간의 영향: 등급 세기만큼 각 장세 점수에 (1 + b×세기)를 곱한다. 점수가 0이면 그대로 0(없는 근거를 만들지는 않는다)
     var du = durEffect(d, cfg.dur);
     if (cfg.dur.on) {
