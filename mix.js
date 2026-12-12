@@ -28,6 +28,8 @@
     // 횡보 박스: 최근 lh시간 고저폭이 변동성의 bw배 이하면 그 고점~저점을 박스로 잡고, 종가가 박스 밖 mg배 이상 나가면 끝낸다. 박스가 이어진 시간으로 티어(1·2·3)를 매기고(거래량이 낮으면 한 칸 위, 아니면 한 칸 아래),
     // 그 세기만큼 횡보장 점수를 br% 키우고 원웨이·패닉 점수를 bo% 낮춘다. 큰 하락(하락 원웨이 때 고점→저점 하락이 변동성의 pdm배 이상이었고, 그 뒤 pdh시간 이내이며 가격이 그 하락폭의 rc%까지 못 돌아옴) 뒤의 횡보는 '간보기'라서 하락 쪽은 bp%만 낮춘다(상승 뒤는 반대).
     box: { on: true, open: false, lh: 24, bw: 0.5, mg: 0.25, vol: true, vh: 12, vd: 30, vlow: 0.7, h1: 48, h2: 24, h3: 12, s1: 100, s2: 60, s3: 30, br: 30, bo: 20, pd: true, pdh: 504, rc: 60, pdm: 3, bp: 50 },
+    // 200선 추세 전환: 1시간 200선 자체의 기울기 방향(위/아래)이 얼마나 오래 이어지다가 바뀌었는지. 오래 이어진 방향이 꺾이면 fade시간에 걸쳐 새 방향 점수 +a%, 옛 방향 −a%(이어진 시간 hf시간이면 최대)
+    slp: { on: true, k: 12, flat: 0.03, h0: 24, hf: 96, fade: 48, a: 25 },
     // 내 선: 직접 그은 저항선/지지선(items). 종가가 선을 tol배 넘어 벗어나면 돌파/이탈 → 그 방향 점수 brk%↑ 반대 방향 brk%↓(돌파한 뒤 hold시간에 걸쳐 사라짐).
     // 아직 못 넘고 선에 nd배 안으로 붙으면 저항 앞에선 상승 원웨이·패닉바이를, 지지 위에선 하락 원웨이·패닉셀을 near%까지 낮춘다
     // 롱·숏 추천(표시용, 주문 아님): 장세 비율에 방향값(st: 롱+1 ~ 숏−1)과 진입 의욕(act)을 곱해 합친다. 한쪽 원웨이 비율이 ow 이상이면 반대 방향은 0%(역추세 금지)
@@ -412,6 +414,24 @@
     var du = res.du, cd = res.cfg.dur;
     return { vol: du.vol[j], on: cd.on, side: du.side[j], hours: du.hours[j], tier: du.tier[j], str: du.str[j], dist: du.dist[j], dstr: du.dstr[j], distOn: cd.dist, rdir: du.rdir[j], rhold: du.rhold[j], mult: durMult(cd, du, j) };
   }
+  // 200선 추세 전환: 200선 기울기(k시간 변화율÷변동성)가 ±flat 밖으로 나갈 때만 방향을 바꾼다(그 안은 직전 방향 유지). 방향이 바뀌는 순간 직전 방향이 이어진 시간으로 세기를 정한다
+  function slopeTurn(d, P, base, arr, bph) {
+    var N = d.c.length, kb = Math.max(1, Math.round(P.k * bph)), dir = new Array(N), run = new Array(N), prev = new Array(N), str = new Array(N), mu = new Array(N), cur = 0, st = 0, lastRun = 0, turn = -1, nd = 0, i;
+    for (i = 0; i < N; i++) {
+      var sl = i >= kb && arr[i] != null && arr[i - kb] != null ? (arr[i] / arr[i - kb] - 1) * 100 / base.vol[i] : null, nx = cur;
+      if (sl !== null && Math.abs(sl) > P.flat) nx = sl > 0 ? 1 : -1;
+      if (nx !== cur) { if (cur !== 0) { lastRun = (i - st) / bph; turn = i; nd = nx; } cur = nx; st = i; }
+      dir[i] = cur; run[i] = cur ? (i - st) / bph : 0; prev[i] = turn >= 0 ? lastRun : 0;
+      var age = turn >= 0 ? (i - turn) / bph : 1e9, s = turn >= 0 && lastRun >= P.h0 && cur === nd ? cl(lastRun / P.hf) * cl(1 - age / P.fade) : 0, m = {}, up = cur > 0;
+      KEYS.forEach(function (x) { m[x] = 1; });
+      if (s > 0) {
+        var A = up ? ['up', 'upOne', 'panicBuy'] : ['down', 'downOne', 'panicSell'], O = up ? ['down', 'downOne', 'panicSell'] : ['up', 'upOne', 'panicBuy'];
+        A.forEach(function (x) { m[x] = 1 + P.a / 100 * s; }); O.forEach(function (x) { m[x] = Math.max(0, 1 - P.a / 100 * s); });
+      }
+      str[i] = s; mu[i] = m;
+    }
+    return { dir: dir, run: run, prev: prev, str: str, mu: mu };
+  }
   // 영향 표: 봉 j 시점에 각 영향이 7개 장세 점수에 곱해지는 값 (꺼진 칸은 모두 1)
   function impact(res, j) {
     var c = res.cfg, one = {}, rows = [], tot = {}, P = durParts(c.dur, res.du, j), V = vwbAt(res, j), R = vrbAt(res, j), x;
@@ -425,6 +445,7 @@
     row('횡보 박스', c.box.on, boxAt(res, j).mult);
     if (res.ln) row('내 선', c.lines.on, res.ln.mu[j]);
     if (res.mal) row('이평선 안착·리테스트', c.ma.on, res.mal.mu[j]);
+    if (res.sp) row('200선 추세 전환', c.slp.on, res.sp.mu[j]);
     var vm = {}; KEYS.forEach(function (k) { vm[k] = 1; }); if (R.on) { vm.panicSell = R.mdn * R.lup; vm.downOne = R.mdn; vm.down = R.ddn * R.lup; vm.up = R.dup * R.ldn; vm.panicBuy = R.mup * R.ldn; vm.upOne = R.mup; }
     row('V자 반등', R.on, vm);
     return { rows: rows, total: tot };
@@ -487,6 +508,12 @@
       mas = mit; mal = mit.length ? lineCalc(d, { items: mit, brk: cfg.ma.brk, near: cfg.ma.near, rt: cfg.ma.rt, nd: cfg.ma.nd, tol: cfg.ma.tol, hold: cfg.ma.hold, settle: cfg.ma.settle }, base) : null;
       if (mal) for (i = 0; i < N; i++) KEYS.forEach(function (x) { S[x][i] *= mal.mu[i][x]; });
     }
+    var sp = null;
+    if (cfg.slp.on) {
+      var bphS = N > 1 ? 3600 / (d.t[1] - d.t[0]) : 12;
+      sp = slopeTurn(d, cfg.slp, base, B.sma(d.c, Math.round(200 * bphS)), bphS);
+      for (i = 0; i < N; i++) KEYS.forEach(function (x) { S[x][i] *= sp.mu[i][x]; });
+    }
     var vr = cfg.vrb.on ? vrebound(d, cfg.vrb, base) : null;
     if (vr) for (i = 0; i < N; i++) {
       S.panicSell[i] *= vr.mdn[i] * vr.lup[i]; S.downOne[i] *= vr.mdn[i]; S.down[i] *= vr.ddn[i] * vr.lup[i];                   // 급락 뒤 반등(dn): 하락 쪽 −, 반등 쪽 +  / 급등 뒤 되돌림(up): 반대
@@ -512,7 +539,7 @@
     }
     var ev = [];
     for (i = 1; i < N; i++) if (labels[i] !== labels[i - 1]) ev.push({ i: i, from: labels[i - 1], to: labels[i] });
-    return { bph: N > 1 ? 3600 / (d.t[1] - d.t[0]) : 12, cfg: cfg, A: A, base: base, S: S, W: W, labels: labels, ev: ev, info: info, du: du, vb: vb, vr: vr, bx: bx, ln: ln, mal: mal, mas: mas, dd: d, dur: durAt({ cfg: cfg, du: du }, N - 1), R: { down: Rdn, up: Rup } };
+    return { bph: N > 1 ? 3600 / (d.t[1] - d.t[0]) : 12, cfg: cfg, A: A, base: base, S: S, W: W, labels: labels, ev: ev, info: info, du: du, vb: vb, vr: vr, bx: bx, ln: ln, sp: sp, mal: mal, mas: mas, dd: d, dur: durAt({ cfg: cfg, du: du }, N - 1), R: { down: Rdn, up: Rup } };
   }
 
   // 대표 장세 옆에 붙일 주의 문구: 최근 wh시간 사이 비율이 wr%p 이상 오르고 지금 12% 이상인 장세를 알려 준다. 대표 장세가 빠르게 줄고 있으면 그것도 알려 준다
