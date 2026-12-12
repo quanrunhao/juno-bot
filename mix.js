@@ -14,8 +14,13 @@
     up: { on: true, open: false, flat: 1 },
     upOne: Object.assign({ on: true, open: false }, ONE),
     panicBuy: { on: true, open: false, pw: 6, pk: 5, pv: 3, cool: 6 },
+    // 200선 이탈 기간: 가격이 200선 한쪽에 머문 시간으로 등급(1·2·3티어)을 매기고, 그 세기(s1·s2·s3, %)만큼 7개 장세의 점수에 곱한다.
+    // b_* = 200선 "아래"일 때 각 장세 점수에 더할 %. 200선 "위"일 때는 좌우 대칭(하락↔상승)으로 적용.
+    dur: { on: true, open: false, basis: 'stay', h1: 72, h2: 24, h3: 12, tol: 2, s1: 100, s2: 60, s3: 30,
+      b_panicSell: 20, b_downOne: 40, b_down: 40, b_range: 0, b_up: -30, b_upOne: -40, b_panicBuy: 0 },
     common: { smooth: 3, stick: 0.1 }
   };
+  var MIRROR = { panicSell: 'panicBuy', panicBuy: 'panicSell', downOne: 'upOne', upOne: 'downOne', down: 'up', up: 'down', range: 'range' };
   B.KEYS = KEYS;
   B.LABELS.none = { name: '판정 없음', color: '#555b6b', guide: '켜져 있는 칸이 없어요' };
   function defaults() { return JSON.parse(JSON.stringify(DEFAULTS)); }
@@ -68,6 +73,20 @@
     return { s: out, info: info };
   }
 
+  // ---- 200선 이탈 기간: 봉마다 방향(+1 위 / -1 아래), 머문 시간, 등급, 세기(0~1)
+  function durEffect(d, P) {
+    var N = d.c.length, ht = B.holdTiers(d, B.sma(d.c, 200), { tol: P.tol, h1: P.h1, h2: P.h2, h3: P.h3 }), ev = ht.ev, j = 0, lastTier = null, i;
+    var out = { side: new Array(N), hours: new Array(N), tier: new Array(N), str: new Array(N) }, ST = { 0: 0, 1: P.s1 / 100, 2: P.s2 / 100, 3: P.s3 / 100 };
+    function tierOf(h) { return h >= P.h1 ? 1 : h >= P.h2 ? 2 : h >= P.h3 ? 3 : 0; }
+    for (i = 0; i < N; i++) {
+      if (ht.hold[i] == null) { out.side[i] = 0; out.hours[i] = 0; out.tier[i] = 0; out.str[i] = 0; continue; }
+      while (j < ev.length && ev[j].i <= i) { lastTier = ev[j].tier; j++; }
+      out.side[i] = ht.hold[i] > 0 ? 1 : -1; out.hours[i] = Math.abs(ht.hold[i]);
+      out.tier[i] = P.basis === 'before' && lastTier !== null ? lastTier : tierOf(out.hours[i]);
+      out.str[i] = ST[out.tier[i]];
+    }
+    return out;
+  }
   function analyse(d, cfgIn) {
     var cfg = merge(cfgIn), N = d.c.length, A = B.alligator(d), i, k, key;
     var base = { a: B.atr(d, 14), s20: B.sma(d.c, 20), s50: B.sma(d.c, 50), va: B.sma(d.v, 20), vl: B.sma(d.v, 100) };
@@ -89,6 +108,18 @@
       S.range.push(cl(1 - Math.abs(gap) / fAvg));
       info.trend.push({ gap: gap, below: d.c[i] < base.s50[i] });
     }
+    // 200선 이탈 기간의 영향: 등급 세기만큼 각 장세 점수에 (1 + b×세기)를 곱한다. 점수가 0이면 그대로 0(없는 근거를 만들지는 않는다)
+    var du = durEffect(d, cfg.dur), dnow = null;
+    if (cfg.dur.on) {
+      for (i = 0; i < N; i++) {
+        if (!du.side[i] || !(du.str[i] > 0)) continue;
+        KEYS.forEach(function (x) { var b = cfg.dur['b_' + (du.side[i] < 0 ? x : MIRROR[x])] / 100; S[x][i] *= Math.max(0, 1 + b * du.str[i]); });
+      }
+    }
+    (function () {
+      var j = N - 1, mu = {}; KEYS.forEach(function (x) { mu[x] = du.side[j] && du.str[j] > 0 ? Math.max(0, 1 + cfg.dur['b_' + (du.side[j] < 0 ? x : MIRROR[x])] / 100 * du.str[j]) : 1; });
+      dnow = { on: cfg.dur.on, side: du.side[j], hours: du.hours[j], tier: du.tier[j], str: du.str[j], mult: mu };
+    })();
     // 비율로 바꾸기: 켜진 칸만, 점수+0.03 을 합 1로. 그다음 EMA로 부드럽게
     var W = {}, alpha = cfg.common.smooth > 1 ? 2 / (cfg.common.smooth + 1) : 1, prev = null;
     KEYS.forEach(function (x) { W[x] = new Array(N); });
@@ -106,7 +137,7 @@
     }
     var ev = [];
     for (i = 1; i < N; i++) if (labels[i] !== labels[i - 1]) ev.push({ i: i, from: labels[i - 1], to: labels[i] });
-    return { cfg: cfg, A: A, base: base, S: S, W: W, labels: labels, ev: ev, info: info, R: { down: Rdn, up: Rup } };
+    return { cfg: cfg, A: A, base: base, S: S, W: W, labels: labels, ev: ev, info: info, dur: dnow, R: { down: Rdn, up: Rup } };
   }
 
   // 마지막 봉 기준으로, 각 칸의 기준에 지금 값이 얼마인지 글로 풀어 준다 (칸을 펼쳤을 때 보여줌)
@@ -131,6 +162,14 @@
     o.down = tr ? [{ t: '20·50이평 간격 ' + f1(tr.gap) + ' ATR (기준 -' + c.down.flat + ')', ok: tr.gap <= -c.down.flat }, { t: '가격이 50이평 ' + (tr.below ? '아래' : '위'), ok: tr.below }] : [];
     o.up = tr ? [{ t: '20·50이평 간격 ' + f1(tr.gap) + ' ATR (기준 +' + c.up.flat + ')', ok: tr.gap >= c.up.flat }, { t: '가격이 50이평 ' + (tr.below ? '아래' : '위'), ok: !tr.below }] : [];
     o.range = tr ? [{ t: '20·50이평 간격 ' + f1(Math.abs(tr.gap)) + ' ATR (작을수록 횡보)', ok: Math.abs(tr.gap) < (c.down.flat + c.up.flat) / 2 }] : [];
+    var D = res.dur, nm = B.LABELS;
+    if (!D || !D.side) o.dur = [{ t: '200선 계산에는 200봉이 필요해요 (과거를 더 불러오세요)', ok: false }];
+    else {
+      var hh = D.hours >= 48 ? f1(D.hours / 24) + '일' : f1(D.hours) + '시간';
+      o.dur = [{ t: '가격이 200선 ' + (D.side > 0 ? '위' : '아래') + '에 ' + hh + '째 (' + (D.tier ? D.tier + '티어, 세기 ' + Math.round(D.str * 100) + '%' : '12시간 미만이라 영향 없음') + ')', ok: D.tier > 0 }];
+      if (D.on && D.str > 0) o.dur.push({ t: '지금 곱해지는 값: ' + B.KEYS.map(function (k) { return nm[k].name + ' ×' + (Math.round(D.mult[k] * 100) / 100); }).join(' · '), ok: true });
+      if (!D.on) o.dur.push({ t: '꺼져 있어서 점수에 반영되지 않아요', ok: false });
+    }
     return o;
   }
   B.DEFAULTS = DEFAULTS; B.defaults = defaults; B.merge = merge; B.analyse = analyse; B.explain = explain;

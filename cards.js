@@ -28,6 +28,13 @@
     upOne: { desc: '눌림 없이 선 위로 가파르게 오르는 장. 롱만 허용, 숏 차단.', f: ONEW(false) },
     panicBuy: { desc: '짧은 시간에 가격이 급등하고 거래량이 터질 때.', f: PANIC(false) }
   };
+  var DUR_KEYS = [['panicSell', '패닉셀'], ['downOne', '하락 원웨이'], ['down', '하락장'], ['range', '횡보장'], ['up', '상승장'], ['upOne', '상승 원웨이'], ['panicBuy', '패닉바이']];
+  CARDS.dur = { desc: '가격이 200선 한쪽에 머문 시간으로 등급을 매기고, 그 세기만큼 위 7개 장세의 점수에 영향을 줘요. 200선 "아래"일 때의 영향을 적으면, "위"일 때는 좌우 대칭(하락↔상승)으로 적용돼요.',
+    f: [{ k: 'basis', t: 'sel', pre: '등급 기준:', opts: [['stay', '지금 쪽에 머문 시간 (이탈 기간)'], ['before', '이탈 직전에 지킨 시간 (이탈·회복 등급)']] },
+      NUM('h1', '1티어:', '시간 이상'), NUM('h2', '2티어:', '시간 이상'), NUM('h3', '3티어:', '시간 이상 (그 미만은 영향 없음)'), NUM('tol', '이탈 확정:', '봉 넘게 반대편에서 마감 (그 이하의 찌름은 무시)'),
+      NUM('s1', '1티어 세기', '%', 10), NUM('s2', '2티어 세기', '%', 10), NUM('s3', '3티어 세기', '%', 10),
+      { k: '_h', t: 'h', pre: '200선 아래일 때 각 장세 점수에 더할 % (마이너스는 줄이기)' }].concat(DUR_KEYS.map(function (x) { return NUM('b_' + x[0], x[1], '%', 5); })) };
+  var DURMETA = { name: '200선 이탈 기간', color: '#b0b6c8' };
   function load() { try { return B.merge(JSON.parse(localStorage.getItem(KEY))); } catch (e) { return B.merge(null); } }
   function save() { clearTimeout(saveT); saveT = setTimeout(function () { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch (e) {} }, 200); }
   function ce(tag, cls, html) { var e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
@@ -35,6 +42,7 @@
 
   function field(k, f) {
     var row = ce('label', 'f'), P = cfg[k], inp;
+    if (f.t === 'h') { row.style.color = '#e8eaf0'; row.style.marginTop = '10px'; row.appendChild(document.createTextNode(f.pre)); return row; }
     if (f.t === 'num') {
       row.appendChild(document.createTextNode(f.pre + ' ')); inp = ce('input'); inp.type = 'number'; inp.step = f.step; inp.value = P[f.k];
       inp.addEventListener('change', function () { var v = parseFloat(inp.value); if (v === v) { P[f.k] = v; fire(); } });
@@ -55,8 +63,9 @@
     var bo = ce('button', '', '모두 펼치기'), bc = ce('button', '', '모두 접기'), br = ce('button', '', '기본값으로');
     top.appendChild(bo); top.appendChild(bc); top.appendChild(br); host.appendChild(top);
     var wrap = ce('div', 'cds'); host.appendChild(wrap);
-    B.KEYS.forEach(function (k) {
-      var L = B.LABELS[k], P = cfg[k], c = ce('div', 'cd'), h = ce('div', 'cd-h'), b = ce('div', 'cd-b'), e = els[k] = {};
+    B.KEYS.concat(['dur']).forEach(function (k) {
+      if (k === 'dur') wrap.appendChild(ce('div', 'cds-h', '↓ 위 7개 장세에 영향을 주는 칸')).style.margin = '10px 0 4px';
+      var L = k === 'dur' ? DURMETA : B.LABELS[k], P = cfg[k], c = ce('div', 'cd'), h = ce('div', 'cd-h'), b = ce('div', 'cd-b'), e = els[k] = {};
       h.innerHTML = '<span class="ar"></span><span class="dot" style="background:' + L.color + '"></span><b>' + L.name + '</b><span class="pct">-</span><span class="bar"><i style="background:' + L.color + '"></i></span>';
       var sw = ce('label', 'sw'), cb = ce('input'); cb.type = 'checkbox'; cb.checked = P.on; sw.appendChild(cb); sw.appendChild(document.createTextNode('사용')); h.appendChild(sw);
       b.appendChild(ce('div', 'desc', CARDS[k].desc));
@@ -77,8 +86,8 @@
     i1.addEventListener('change', function () { var v = parseFloat(i1.value); if (v === v) { cfg.common.smooth = v; fire(); } });
     i2.addEventListener('change', function () { var v = parseFloat(i2.value); if (v === v) { cfg.common.stick = v; fire(); } });
     cm.appendChild(s1); cm.appendChild(s2); host.appendChild(cm);
-    bo.addEventListener('click', function () { B.KEYS.forEach(function (k) { cfg[k].open = true; els[k].view(); els[k].fill(); }); save(); });
-    bc.addEventListener('click', function () { B.KEYS.forEach(function (k) { cfg[k].open = false; els[k].view(); }); save(); });
+    bo.addEventListener('click', function () { B.KEYS.concat(['dur']).forEach(function (k) { cfg[k].open = true; els[k].view(); els[k].fill(); }); save(); });
+    bc.addEventListener('click', function () { B.KEYS.concat(['dur']).forEach(function (k) { cfg[k].open = false; els[k].view(); }); save(); });
     br.addEventListener('click', function () { if (confirm('7칸의 기준을 모두 기본값으로 되돌릴까요?')) { cfg = B.merge(null); build(host); fire(); } });
   }
   function init(host, cb) {
@@ -88,12 +97,18 @@
   // 마지막 봉 기준 비율·현재 값 갱신 (입력칸은 다시 만들지 않아 입력 중에도 안전)
   function update(res) {
     var i = res.labels.length - 1, ex = B.explain(res); last = res; lastEx = ex;
+    updateDur(res);
     B.KEYS.forEach(function (k) {
       var e = els[k], on = res.cfg[k].on, w = res.W[k][i];
       e.pct.textContent = on ? Math.round(w * 100) + '%' : '꺼짐'; e.bar.style.width = on ? Math.round(w * 100) + '%' : '0';
       e.cur = res.labels[i] === k; e.view();
       e.fill();
     });
+  }
+  function updateDur(res) {
+    var e = els.dur, D = res.dur; if (!e || !D) return;
+    e.pct.textContent = !D.on ? '꺼짐' : D.side ? (D.side > 0 ? '위 ' : '아래 ') + (D.tier ? D.tier + '티어' : '영향없음') : '-';
+    e.pct.style.minWidth = '76px'; e.bar.parentNode.style.width = '44px'; e.bar.style.width = D.on ? Math.round(D.str * 100) + '%' : '0'; e.view(); e.fill();
   }
   function pie(cv, res, idx) {
     var ctx = cv.getContext('2d'), s = cv.width, r = s / 2 - 2, a = -Math.PI / 2, i = idx == null ? res.labels.length - 1 : idx;
