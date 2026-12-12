@@ -19,9 +19,15 @@
   #state { margin:12px 14px; padding:12px 14px; border-radius:10px; background:var(--panel); border-left:5px solid var(--muted); min-height:92px; }
   #state canvas { float:right; margin-left:12px; } #state h2 { margin:0 0 2px; font-size:19px; } #state p { margin:2px 0 0; color:var(--muted); }
   #rules { margin:0 14px 8px; color:var(--muted); } #rules > span { display:inline-block; margin:0 14px 6px 0; }
-  #chart { height:62vh; margin:0 14px; border:1px solid var(--line); border-radius:10px; }
+  #chart { position:relative; height:62vh; margin:0 14px; border:1px solid var(--line); border-radius:10px; }
   #log { margin:10px 14px 24px; color:var(--muted); font-size:13px; } #log div { padding:2px 0; }
   #cardsHost { padding-top:0; }
+  #cur { position:absolute; top:0; bottom:28px; width:0; z-index:5; pointer-events:none; display:none; border-left:1px solid rgba(255,255,255,.85); }
+  #cur .hd { position:absolute; left:-11px; top:0; width:22px; height:100%; cursor:ew-resize; pointer-events:auto; touch-action:none; }
+  #cur .kn { position:absolute; left:-8px; top:50%; width:16px; height:34px; margin-top:-17px; background:#e8eaf0; border-radius:8px; opacity:.9; }
+  #cur .bx { position:absolute; top:6px; left:12px; width:176px; padding:7px 9px; background:rgba(23,27,36,.94); border:1px solid #3a4152; border-radius:8px; font-size:12px; line-height:1.45; pointer-events:none; }
+  #cur .bx.l { left:auto; right:12px; } #cur .bx .t { color:#8a90a0; } #cur .bx h4 { margin:2px 0 4px; font-size:14px; }
+  #cur .bx .r { display:block; white-space:nowrap; } #cur .bx .r i { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:5px; } #cur .bx .r em { display:inline-block; float:right; font-style:normal; }
 </style>
 </head>
 <body>
@@ -38,11 +44,12 @@
     <div id="rules">
       <span><label><input id="vol" type="checkbox" checked> 하단: 거래량</label></span>
       <span><label><input id="rsi" type="checkbox" checked> 하단: RSI</label> 기간 <input id="rsip" type="number" value="14" style="width:52px"></span>
+      <span><label><input id="curOn" type="checkbox" checked> 세로선(그때의 장세 비율)</label></span>
       <span><label><input id="strip" type="checkbox" checked> 하단: 장세 비율 띠</label></span>
       <span><label><input id="ma" type="checkbox" checked> 이평선 보기</label> <b style="color:#ffeb3b">SMA 20</b> · <b style="color:#ff9800">50</b> · <b style="color:#f44336">200</b> · <b style="color:#fff">VWMA 100</b></span>
       <span><label><input id="vb" type="checkbox" checked> 거래량 가중 밴드 중앙선(점선)</label> 추세 <input id="vl" type="number" value="24"> 평활 <input id="vs" type="number" value="14"> 폭 <input id="vm" type="number" value="1" step="0.1"></span>
     </div>
-    <div id="chart"></div>
+    <div id="chart"><div id="cur"><div class="bx"></div><div class="hd"><div class="kn"></div></div></div></div>
     <div id="log"></div>
   </div>
   <div id="right"><div id="cardsHost"></div></div>
@@ -78,7 +85,7 @@
   var vwbS = chart.addLineSeries({ color: '#5cf0d7', lineWidth: 2, lineStyle: LightweightCharts.LineStyle.Dashed, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
   var ma20 = line('#ffeb3b'), ma50 = line('#ff9800'), ma200 = line('#f44336'), vw100 = line('#ffffff');
   var data = null, loading = false, pend = false, ONE = { downOne: 1, upOne: 1 }, PAN = { panicSell: 1, panicBuy: 1 };
-  window.addEventListener('resize', function () { chart.resize($('chart').clientWidth, $('chart').clientHeight); });
+  window.addEventListener('resize', function () { chart.resize($('chart').clientWidth, $('chart').clientHeight); if (typeof placeCur === 'function') placeCur(); });
 
   function load() {
     if (loading) { pend = true; return; } loading = true;
@@ -136,7 +143,7 @@
       if (PAN[e.to] || ONE[e.to]) mk.push({ time: d.t[e.i], position: dn ? 'aboveBar' : 'belowBar', shape: dn ? 'arrowDown' : 'arrowUp', color: L[e.to].color, text: L[e.to].name });
       else if (ONE[e.from] || PAN[e.from]) mk.push({ time: d.t[e.i], position: (e.from === 'downOne' || e.from === 'panicSell') ? 'belowBar' : 'aboveBar', shape: 'circle', color: '#5b9dff', text: '끝' });
     });
-    candle.setMarkers(mk);
+    candle.setMarkers(mk); lastRes = res; placeCur();
     // 상태 카드
     var k0 = res.labels[i], top = B.KEYS.filter(function (k) { return res.cfg[k].on; }).sort(function (a, b) { return res.W[b][i] - res.W[a][i]; }).slice(0, 3);
     var s = $('state'); s.style.borderLeftColor = L[k0].color;
@@ -147,6 +154,37 @@
     $('log').innerHTML = '<b>최근 장세 변화</b>' + res.ev.slice(-14).reverse().map(function (e) {
       return '<div style="color:' + L[e.to].color + '">' + fmt(d.t[e.i]) + ' · ' + L[e.from].name + ' → ' + L[e.to].name + '</div>'; }).join('');
   }
+
+  // ---- 세로선: 끌거나 차트를 눌러 옮기면 그 시점의 장세 비율을 보여 준다. 시점을 안 정하면 가장 최근 봉을 따라간다
+  var curT = null, lastRes = null, cur = $('cur'), bx = cur.querySelector('.bx');
+  function idxAt(t) { var d = data, lo = 0, hi = d.t.length - 1; while (lo < hi) { var m = (lo + hi) >> 1; if (d.t[m] < t) lo = m + 1; else hi = m; } return lo > 0 && Math.abs(d.t[lo - 1] - t) <= Math.abs(d.t[lo] - t) ? lo - 1 : lo; }
+  function placeCur() {
+    if (!data || !lastRes || !$('curOn').checked) { cur.style.display = 'none'; return; }
+    var i = curT == null ? data.t.length - 1 : idxAt(curT), x = chart.timeScale().timeToCoordinate(data.t[i]), res = lastRes, L = B.LABELS, W = $('chart').clientWidth;
+    if (x == null || x < 0 || x > W - 70) { cur.style.display = 'none'; return; }
+    cur.style.display = 'block'; cur.style.left = Math.round(x) + 'px';
+    var k0 = res.labels[i], rows = B.KEYS.map(function (k) { return [k, res.W[k][i]]; }).filter(function (r) { return res.cfg[r[0]].on; }).sort(function (a, b) { return b[1] - a[1]; });
+    bx.className = 'bx' + (x > W - 230 ? ' l' : '');
+    bx.innerHTML = '<span class="t">' + fmt(data.t[i]) + (curT == null ? ' · 최신' : '') + ' · ' + Math.round(data.c[i]) + '</span><h4 style="color:' + L[k0].color + '">' + L[k0].name + '</h4>' +
+      rows.map(function (r) { return '<span class="r"><i style="background:' + L[r[0]].color + '"></i>' + L[r[0]].name + '<em>' + Math.round(r[1] * 100) + '%</em></span>'; }).join('');
+  }
+  function moveTo(px) {
+    var r = $('chart').getBoundingClientRect(), t = chart.timeScale().coordinateToTime(px - r.left - 1);
+    if (t == null) return; curT = data.t[idxAt(t)]; placeCur();
+  }
+  (function () {
+    var drag = false, hd = cur.querySelector('.hd');
+    function xy(e) { return e.touches && e.touches.length ? e.touches[0].clientX : e.clientX; }
+    function down(e) { drag = true; e.preventDefault(); e.stopPropagation(); }
+    function move(e) { if (drag) { e.preventDefault(); moveTo(xy(e)); } }
+    function up() { drag = false; }
+    hd.addEventListener('mousedown', down); hd.addEventListener('touchstart', down);
+    window.addEventListener('mousemove', move); window.addEventListener('touchmove', move, { passive: false }); window.addEventListener('mouseup', up); window.addEventListener('touchend', up);
+    hd.addEventListener('dblclick', function () { curT = null; placeCur(); });            // 두 번 누르면 다시 최신을 따라감
+    chart.subscribeClick(function (p) { if (p && p.time && data) { curT = data.t[idxAt(p.time)]; placeCur(); } });
+    chart.timeScale().subscribeVisibleTimeRangeChange(placeCur);
+    $('curOn').addEventListener('change', placeCur);
+  })();
   JunoCards.init($('cardsHost'), draw);
   ['vol', 'rsi', 'rsip', 'strip', 'vb', 'vl', 'vs', 'vm', 'ma'].forEach(function (id) { $(id).addEventListener('change', draw); });
   $('more').addEventListener('click', loadMore); $('reload').addEventListener('click', load);
