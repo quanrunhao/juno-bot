@@ -1,0 +1,77 @@
+// 내 방식 백테스트: 시드 1000달러, 기본 증거금 25달러(자리 등급에 따라 50/100), 다음 선에 닿을 때(롱은 패닉셀일 때도) 추가 매수(2차 +기본, 3차 +기본×4),
+// 증거금 −10%면 손절하되 가까운 믿을 만한 선(다음 이평선 너머)이 더 가까우면 거기서 손절. 손절 뒤 첫 진입은 기본 25달러로 복귀.
+// 사용: node tools/backtest2.js [봉=15m] [종목,..]. 주문 기능 없음. 신호는 봉 마감, 새 진입은 다음 봉 시가, 추가 매수·손절은 해당 가격에 체결된다고 본다.
+var B = require('../mix.js'), bt = require('./backtest.js');
+var R2 = {
+  seed: 1000, base: 25, fee: 0.0007, cap: 300,           // 합계 증거금 상한(달러)
+  lev: { 'BTC-USDT-SWAP': 3, 'ETH-USDT-SWAP': 2, QQQUSDT: 2.5, SOXXUSDT: 3 },
+  stopM: 0.10,         // 증거금 손실 한도(−10%)
+  adds: [1, 4],        // 2차, 3차 추가 매수 = 기본 × 이 배수
+  levels: ['20선', '50선', '200선'], entryLevels: ['20선', '50선'],
+  touch: 0.15, from: 6, stopPad: 0.3, tgtH: 48, maxH: 120, minRR: 1.2,
+  grade: true, resetAfterLoss: true, regimeExit: true,
+  allow: { down: -1, downOne: -1, up: 1, upOne: 1 }
+};
+function run2(d, inst, R) {
+  var res = B.analyse(d, B.defaults()), N = d.c.length, bph = 3600 / (d.t[1] - d.t[0]), lev = R.lev[inst] || 2, mas = res.mas, trades = [], pos = null, pnl = 0, peak = 0, dd = 0, lastLoss = false, restUntil = 0, loss = 0;
+  function lvl(nm) { for (var k = 0; k < mas.length; k++) if (mas[k].name === nm) return mas[k].arr; return null; }
+  function fill(px, m) { var not = m * lev; pos.cost += not * R.fee / 2; var tot = pos.not + not; pos.avg = (pos.avg * pos.not + px * not) / tot; pos.not = tot; pos.m += m; }
+  function close(i, px, why) {
+    var g = pos.side * (px / pos.avg - 1) * pos.not - pos.cost - pos.not * R.fee / 2; pnl += g; trades.push({ g: g, m: pos.m, nAdd: pos.n - 1, why: why, side: pos.side, i0: pos.i0, i1: i, base: pos.b });
+    lastLoss = g < 0; if (g < 0) { loss++; if (loss >= 2) { restUntil = i + 24 * bph; loss = 0; } } else loss = 0; pos = null; if (pnl > peak) peak = pnl; dd = Math.max(dd, peak - pnl);
+  }
+  function nextStop(i, side, from) {   // 다음 믿을 만한 선(from 너머 가장 가까운 이평선) 너머 stopPad×변동폭, 없으면 null
+    var v = res.base.vol[i] / 100, best = null;
+    R.levels.forEach(function (nm) { var a = lvl(nm); if (!a || a[i] == null) return; var L = a[i]; if (side < 0 ? L > from : L < from) if (best === null || (side < 0 ? L < best : L > best)) best = L; });
+    return best === null ? null : best * (1 + (side < 0 ? 1 : -1) * R.stopPad * v);
+  }
+  function setStop(i) {
+    var cap = pos.avg * (1 - pos.side * R.stopM / lev), ref = nextStop(i, pos.side, pos.lastP);
+    pos.stop = ref === null ? cap : (pos.side < 0 ? Math.min(cap, ref) : Math.max(cap, ref));
+  }
+  for (var i = Math.round(200 * bph) + 10; i < N - 1; i++) {
+    var v = res.base.vol[i] / 100, lab = res.labels[i];
+    if (pos) {
+      if (pos.side > 0 ? d.l[i] <= pos.stop : d.h[i] >= pos.stop) { close(i, pos.stop, '손절'); continue; }
+      if (pos.n < 3) {                         // 추가 매수: 숏=위의 다음 이평선, 롱=아래의 다음 이평선 또는 패닉셀
+        var trig = null;
+        R.levels.forEach(function (nm) { var a = lvl(nm); if (!a || a[i] == null) return; var L = a[i]; if (pos.side < 0 ? (L > pos.lastP && d.h[i] >= L) : (L < pos.lastP && d.l[i] <= L)) if (trig === null || (pos.side < 0 ? L < trig : L > trig)) trig = L; });
+        if (trig === null && pos.side > 0 && lab === 'panicSell' && d.c[i] < pos.lastP) trig = d.c[i];
+        if (trig !== null) { var m = Math.min(pos.b * R.adds[pos.n - 1], R.cap - pos.m); if (m > 0) { fill(trig, m); pos.n++; pos.lastP = trig; setStop(i); if (pos.side < 0 ? d.h[i] >= pos.stop : d.l[i] <= pos.stop) { close(i, pos.stop, '손절'); continue; } } else pos.n = 3; }
+      }
+      if (pos.side > 0 ? d.h[i] >= pos.tgt : d.l[i] <= pos.tgt) { close(i, pos.tgt, '목표'); continue; }
+      if (R.regimeExit && R.allow[lab] !== undefined && R.allow[lab] === -pos.side) { close(i, d.c[i], '장세반대'); continue; }
+      if ((i - pos.i0) / bph >= R.maxH) { close(i, d.c[i], '시간'); continue; }
+      continue;
+    }
+    if (i < restUntil || R.allow[lab] === undefined) continue;
+    var side = R.allow[lab], k = Math.round(R.from * bph), best = null;
+    R.entryLevels.forEach(function (nm) {
+      var a = lvl(nm), L = a && a[i]; if (L == null || a[i - k] == null) return;
+      var lo = Infinity, hi = -Infinity, j; for (j = i - k; j < i; j++) { lo = Math.min(lo, d.l[j]); hi = Math.max(hi, d.h[j]); }
+      var near = Math.abs(d.c[i] - L) / L <= R.touch * v;
+      if (side < 0 && d.h[i] >= L * (1 - R.touch * v) && hi < L * (1 + R.touch * v) && near) best = best || { lv: nm, L: L };
+      if (side > 0 && d.l[i] <= L * (1 + R.touch * v) && lo > L * (1 - R.touch * v) && near) best = best || { lv: nm, L: L };
+    });
+    if (!best) continue;
+    var e = d.o[i + 1], kk = Math.round(R.tgtH * bph), ex = side < 0 ? Infinity : -Infinity, j2; for (j2 = i - kk; j2 <= i; j2++) ex = side < 0 ? Math.min(ex, d.l[j2]) : Math.max(ex, d.h[j2]);
+    var tgt = Math.abs(ex - e) / e >= 0.8 * v ? ex : e * (1 + side * 2 * v), st0 = nextStop(i, side, e), cap0 = e * (1 - side * R.stopM / lev), stop0 = st0 === null ? cap0 : (side < 0 ? Math.min(cap0, st0) : Math.max(cap0, st0)), rr = Math.abs(tgt - e) / Math.abs(stop0 - e);
+    if (rr < R.minRR) continue;
+    var g = 0; if (R.grade) {       // 자리 등급: 다른 이평선이 0.3×변동폭 안에서 겹침 / 손익비 3 이상 / 장세 확신 50% 이상
+      var conf = false; R.levels.forEach(function (nm) { var a = lvl(nm); if (nm !== best.lv && a && a[i] != null && Math.abs(a[i] - best.L) / best.L <= 0.3 * v) conf = true; });
+      g = (conf ? 1 : 0) + (rr >= 3 ? 1 : 0) + (res.W[lab][i] >= 0.5 ? 1 : 0);
+    }
+    var b = lastLoss && R.resetAfterLoss ? R.base : (g >= 3 ? R.base * 4 : g >= 2 ? R.base * 2 : R.base);
+    pos = { side: side, avg: e, not: 0, m: 0, n: 1, b: b, lastP: e, cost: 0, tgt: tgt, i0: i + 1 }; fill(e, b); setStop(i);
+  }
+  var n = trades.length, w = trades.filter(function (t) { return t.g > 0; }).length, ad = trades.filter(function (t) { return t.nAdd > 0; }).length;
+  return { n: n, win: n ? w / n : 0, pnl: pnl, dd: dd, adds: ad, avgM: n ? trades.reduce(function (a, t) { return a + t.m; }, 0) / n : 0, trades: trades };
+}
+module.exports = { run2: run2, R2: R2 };
+if (require.main === module) {
+  var bar = process.argv[2] || '15m', insts = (process.argv[3] || 'BTC-USDT-SWAP,ETH-USDT-SWAP,QQQUSDT,SOXXUSDT').split(',');
+  insts.forEach(function (s) {
+    var r = run2(bt.load(s, bar), s, R2), by = {}; r.trades.forEach(function (t) { by[t.why] = (by[t.why] || 0) + 1; });
+    console.log(s.slice(0, 4).padEnd(5), bar, r.n + '회', '승률 ' + Math.round(r.win * 100) + '%', '손익 ' + (r.pnl >= 0 ? '+' : '') + r.pnl.toFixed(1) + '달러(시드의 ' + (r.pnl / R2.seed * 100).toFixed(1) + '%)', '최대낙폭 ' + r.dd.toFixed(1) + '달러', '추가매수 있던 거래 ' + r.adds + '회', '평균 증거금 ' + r.avgM.toFixed(0) + '달러', JSON.stringify(by));
+  });
+}
