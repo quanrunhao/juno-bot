@@ -7,7 +7,7 @@ var R2 = {
   lev: { 'BTC-USDT-SWAP': 3, 'ETH-USDT-SWAP': 2, QQQUSDT: 2.5, SOXXUSDT: 3 },
   stopM: 0.10,         // 증거금 손실 한도(−10%)
   adds: [1],           // 추가 매수 배수(기본×). 길이 = 추가 횟수 (지금은 2차까지만)
-  levels: ['20선', '50선', '200선'], entryLevels: ['20선', '50선', '200선', '직전고점', '직전저점'], pvh: 3, pvmax: 72,
+  levels: ['20선', '50선', 'VWMA100'], entryLevels: ['20선', '50선', 'VWMA100'], pvh: 3, pvmax: 72,
   touch: 0.15, from: 6, stopPad: 0.3, tgtH: 48, maxH: 120, minRR: 1.2,
   grade: true, resetAfterLoss: true, regimeExit: true,
   allow: { down: -1, downOne: -1, up: 1, upOne: 1 }
@@ -22,6 +22,7 @@ function run2(d, inst, R) {
     }
     ext[nm] = a;
   });
+  ext['VWMA100'] = B.vwma(d.c, d.v, 100);   // 거래량 가중 이동평균 100선(그 봉 단위)
   function lvl(nm) { if (ext[nm]) return ext[nm]; for (var k = 0; k < mas.length; k++) if (mas[k].name === nm) return mas[k].arr; return null; }
   function fill(px, m) { var not = m * lev; pos.cost += not * R.fee / 2; var tot = pos.not + not; pos.avg = (pos.avg * pos.not + px * not) / tot; pos.not = tot; pos.m += m; }
   function close(i, px, why) {
