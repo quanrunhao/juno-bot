@@ -1,7 +1,7 @@
 /* 장세 7개 칸 화면(공용, 옛 브라우저용 문법). 칸마다 자기 기준을 펼쳐 놓고, 켜고 끄고, 접고 펼 수 있다. 설정은 이 기기에 저장된다. */
 (function (root) {
   'use strict';
-  var B = root.JunoBot, KEY = 'junobot.cfg.v2', cfg, onChange = null, els = {}, saveT = null, last = null, lastEx = null;
+  var B = root.JunoBot, KEY = 'junobot.cfg.v3', cfg, onChange = null, els = {}, saveT = null, last = null, lastEx = null;
   var css = '.cds{margin:0 14px 10px}.cd{background:#171b24;border:1px solid #262b38;border-radius:10px;margin-bottom:6px;overflow:hidden}' +
     '.cd.cur{border-color:#5b9dff}.cd.off{opacity:.45}.cd-h{padding:9px 12px;cursor:pointer;display:block;position:relative;-webkit-user-select:none;user-select:none}' +
     '.cd-h .ar{display:inline-block;width:14px;color:#8a90a0}.cd-h .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:7px}' +
@@ -18,8 +18,8 @@
   var PANIC = function (dn) { return [NUM('pw', '최근', '봉 동안'), NUM('pk', '가격이 ATR의', '배 이상 ' + (dn ? '하락' : '상승'), 0.5), NUM('pv', '그 사이 거래량이 평소(20봉 평균)의', '배 이상', 0.5), NUM('cool', '조건이 끝나도', '봉 동안 서서히 줄어듦'), NUM('rk', dn ? 'RSI가' : 'RSI가 (100 − 이 값) 이상,', dn ? '이하일수록 (0이면 끔)' : '예) 25 → 75 이상일수록 (0이면 끔)', 1), NUM('rp', 'RSI 기간', '봉')]; };
   var ONEW = function (dn) { var w = dn ? '하락' : '상승';
     return [{ k: 'multi', t: 'bool', pre: '며칠 단위 기준 사용 (아래 5개)' },
-    NUM('rh', '', '시간 동안 ' + w + '률이'), NUM('rx', '', '% 이상 (이 값에서 점수 만점)', 1),
-    NUM('dx', '24시간 고점' + (dn ? '' : '(저점)') + ' 대비', '% ' + (dn ? '낙폭' : '상승') + ' 이상', 1), NUM('bf', '24시간 중 세 선 ' + (dn ? '아래' : '위') + ' 마감 비율 ≥', '(0.4 = 40%)', 0.05),
+    NUM('rh', '', '시간 동안 ' + w + '률이'), NUM('rx', '', '배 이상 (변동성 = 하루 고저폭 평균. 이 값에서 점수 만점)', 0.25),
+    NUM('dx', '24시간 고점' + (dn ? '' : '(저점)') + ' 대비', '배 ' + (dn ? '낙폭' : '상승') + ' 이상 (변동성 배수)', 0.25), NUM('bf', '24시간 중 세 선 ' + (dn ? '아래' : '위') + ' 마감 비율 ≥', '(0.4 = 40%)', 0.05),
     NUM('vh', '24시간 거래량 ≥ 7일 평균의', '배', 0.1), NUM('th', '점수가', '이상이면 원웨이 시작 (0~1)', 0.05),
     NUM('eh', '끝: 20이평 ' + (dn ? '위' : '아래') + ' 마감이', '시간 이어지면 해제', 0.5), NUM('em', '끝: 20이평에서 ATR의', '배 이상 벗어나야 인정', 0.25),
     NUM('rk', dn ? '느린 RSI가' : '느린 RSI가 (100 − 이 값) 이상,', dn ? '이하일수록 (0이면 끔)' : '예) 40 → 60 이상일수록 (0이면 끔)'), NUM('rn', '느린 RSI 기간', '봉 (5분봉 168봉=14시간)'),
@@ -41,15 +41,29 @@
     f: [{ k: 'basis', t: 'sel', pre: '등급 기준:', opts: [['stay', '지금 쪽에 머문 시간 (이탈 기간)'], ['before', '이탈 직전에 지킨 시간 (이탈·회복 등급)']] },
       NUM('h1', '1티어:', '시간 이상'), NUM('h2', '2티어:', '시간 이상'), NUM('h3', '3티어:', '시간 이상 (그 미만은 영향 없음)'), NUM('tol', '이탈 확정:', '봉 넘게 반대편에서 마감 (그 이하의 찌름은 무시)'),
       NUM('s1', '1티어 세기', '%', 10), NUM('s2', '2티어 세기', '%', 10), NUM('s3', '3티어 세기', '%', 10),
-      { k: 'dist', t: 'bool', pre: '200선과 가격의 거리(%)도 반영 — 기간 영향과 곱해져요' }, NUM('dmin', '거리가', '% 이하면 영향 없음', 0.5), NUM('dmax', '거리가', '% 이상이면 최대 세기 (사이는 비례)', 0.5),
+      { k: 'dist', t: 'bool', pre: '200선과 가격의 거리(%)도 반영 — 기간 영향과 곱해져요' }, NUM('dmin', '거리가 변동성의', '배 이하면 영향 없음', 0.1), NUM('dmax', '거리가 변동성의', '배 이상이면 최대 세기 (사이는 비례)', 0.1),
       { k: 'rec', t: 'bool', pre: '회복 신호 사용: 1티어 이상 머문 뒤 가격이 엘리게이터 2번째 선(이빨)을 되찾아 유지하면 원웨이를 낮춰요' }, NUM('rh', '이빨선 반대편에서 연속 마감', '시간 이상이면 같은 방향 원웨이를', 0.5), NUM('ra', '', '% 낮추기', 5), NUM('rr', '그 뒤 1시간 유지할 때마다 같은 방향(패닉·원웨이·일반장) 비율을', '%씩 더 낮추기 (곱해져요)', 5),
       { k: '_h', t: 'h', pre: '200선 아래일 때 각 장세 점수에 더할 % (기간·거리 모두 이 값을 씀) (마이너스는 줄이기)' }].concat(DUR_KEYS.map(function (x) { return NUM('b_' + x[0], x[1], '%', 5); })) };
   CARDS.vwb = { desc: '거래량 가중 밴드 중앙선의 색(민트=상승, 보라=하락)과, 가격이 그 선에서 얼마나 떨어져 있는지(%)를 7개 장세 점수에 반영해요. 입력한 %는 "보라(하락)·가격이 선 아래"일 때이고, 민트·선 위는 좌우 대칭이에요.',
     f: [NUM('len', '추세 길이', '봉'), NUM('smooth', '평활', '봉'), NUM('mult', '폭', '', 0.1), NUM('ss', '색 영향 세기', '% (0이면 색은 무시)', 10),
-      { k: 'dist', t: 'bool', pre: '가격과 중앙선의 거리(%)도 반영 — 색 영향과 곱해져요' }, NUM('dmin', '거리가', '% 이하면 영향 없음', 0.25), NUM('dmax', '거리가', '% 이상이면 최대 세기', 0.25),
+      { k: 'dist', t: 'bool', pre: '가격과 중앙선의 거리(%)도 반영 — 색 영향과 곱해져요' }, NUM('dmin', '거리가 변동성의', '배 이하면 영향 없음', 0.05), NUM('dmax', '거리가 변동성의', '배 이상이면 최대 세기', 0.05),
       { k: '_h', t: 'h', pre: '보라일 때·선 아래일 때 각 장세 점수에 더할 % (마이너스는 줄이기)' }].concat(DUR_KEYS.map(function (x) { return NUM('b_' + x[0], x[1], '%', 5); })) };
   var DURMETA = { name: '200선 이탈 기간', color: '#b0b6c8' }, EXTRA = ['dur', 'vwb'], META = { dur: DURMETA, vwb: { name: '거래량 가중 밴드 중앙선', color: '#5cf0d7' } };
-  function load() { try { return B.merge(JSON.parse(localStorage.getItem(KEY))); } catch (e) { return B.merge(null); } }
+  // v2(%)로 저장된 설정은 BTC 평균 변동성 3.4%로 나눠 배수로 옮긴다
+  function load() {
+    try {
+      var s = localStorage.getItem(KEY), o;
+      if (s) return B.merge(JSON.parse(s));
+      s = localStorage.getItem('junobot.cfg.v2');
+      if (s) {
+        o = JSON.parse(s); var r = function (x) { return Math.round(x / 3.4 * 20) / 20; };
+        ['downOne', 'upOne'].forEach(function (k) { if (o[k]) { if (o[k].rx != null) o[k].rx = r(o[k].rx); if (o[k].dx != null) o[k].dx = r(o[k].dx); } });
+        ['dur', 'vwb'].forEach(function (k) { if (o[k]) { if (o[k].dmin != null) o[k].dmin = r(o[k].dmin); if (o[k].dmax != null) o[k].dmax = r(o[k].dmax); } });
+        return B.merge(o);
+      }
+    } catch (e) {}
+    return B.merge(null);
+  }
   function save() { clearTimeout(saveT); saveT = setTimeout(function () { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch (e) {} }, 200); }
   function ce(tag, cls, html) { var e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
   function fire() { save(); if (onChange) onChange(); }
@@ -94,7 +108,7 @@
       cb.addEventListener('change', function () { P.on = cb.checked; view(); fire(); });
     });
     var cm = ce('div', 'cmn');
-    var s1 = ce('span', '', '비율 부드럽게 '), i1 = ce('input'), s2 = ce('span', '', '바뀜 방지 '), i2 = ce('input'), s3 = ce('span', '', '주의 문구: 비교 '), i3 = ce('input'), i4 = ce('input');
+    var s1 = ce('span', '', '비율 부드럽게 '), i1 = ce('input'), s2 = ce('span', '', '바뀜 방지 '), i2 = ce('input'), s3 = ce('span', '', '주의 문구: 비교 '), i3 = ce('input'), i4 = ce('input'), s4 = ce('span', '', '변동성: 최근 '), i5 = ce('input'), i6 = ce('input');
     i1.type = 'number'; i1.step = 1; i1.value = cfg.common.smooth; s1.appendChild(i1); s1.appendChild(document.createTextNode('봉'));
     i2.type = 'number'; i2.step = 0.05; i2.value = cfg.common.stick; s2.appendChild(i2); s2.appendChild(document.createTextNode(' (1·2위 비율 차가 이보다 작으면 직전 장세 유지)'));
     i1.addEventListener('change', function () { var v = parseFloat(i1.value); if (v === v) { cfg.common.smooth = v; fire(); } });
@@ -103,7 +117,11 @@
     i4.type = 'number'; i4.step = 1; i4.value = cfg.common.wr; s3.appendChild(i4); s3.appendChild(document.createTextNode('%p 이상 오르면 알림 (시간 0이면 끔)'));
     i3.addEventListener('change', function () { var v = parseFloat(i3.value); if (v === v) { cfg.common.wh = v; fire(); } });
     i4.addEventListener('change', function () { var v = parseFloat(i4.value); if (v === v) { cfg.common.wr = v; fire(); } });
-    cm.appendChild(s1); cm.appendChild(s2); cm.appendChild(s3); host.appendChild(cm);
+    i5.type = 'number'; i5.step = 5; i5.value = cfg.common.vw; s4.appendChild(i5); s4.appendChild(document.createTextNode('일 평균 하루 고저폭 · 고정값(%) '));
+    i6.type = 'number'; i6.step = 0.1; i6.value = cfg.common.vfix; s4.appendChild(i6); s4.appendChild(document.createTextNode(' (0이면 자동 측정, 예: 3.4 = BTC 평균)'));
+    i5.addEventListener('change', function () { var v = parseFloat(i5.value); if (v === v && v > 0) { cfg.common.vw = v; fire(); } });
+    i6.addEventListener('change', function () { var v = parseFloat(i6.value); if (v === v && v >= 0) { cfg.common.vfix = v; fire(); } });
+    cm.appendChild(s1); cm.appendChild(s2); cm.appendChild(s3); cm.appendChild(s4); host.appendChild(cm);
     bo.addEventListener('click', function () { B.KEYS.concat(EXTRA).forEach(function (k) { cfg[k].open = true; els[k].view(); els[k].fill(); }); save(); });
     bc.addEventListener('click', function () { B.KEYS.concat(EXTRA).forEach(function (k) { cfg[k].open = false; els[k].view(); }); save(); });
     br.addEventListener('click', function () { if (confirm('7칸의 기준을 모두 기본값으로 되돌릴까요?')) { cfg = B.merge(null); build(host); fire(); } });

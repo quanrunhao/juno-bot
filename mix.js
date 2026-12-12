@@ -6,7 +6,7 @@
   var KEYS = ['panicSell', 'downOne', 'down', 'range', 'up', 'upOne', 'panicBuy'];   // 화면에 보이는 순서
   var PRI = ['panicSell', 'panicBuy', 'downOne', 'upOne', 'down', 'up', 'range'];     // 점수가 같을 때의 우선순위
   var ONE = { n: 12, m: 10, order: true, sk: 3.25, gk: 2, vk: 2.2, cool: 12, minMin: 30, brk: 'close', hold: 1, rn: 168, rk: 0,
-    short: false, multi: true, rh: 48, rx: 10, dx: 6, bf: 0.4, vh: 1.2, th: 0.7, eh: 1, em: 0 };
+    short: false, multi: true, rh: 48, rx: 3, dx: 1.8, bf: 0.4, vh: 1.2, th: 0.7, eh: 1, em: 0 };
   var DEFAULTS = {
     panicSell: { on: true, open: false, pw: 6, pk: 5, pv: 3, cool: 6, rp: 14, rk: 25 },
     downOne: Object.assign({ on: true, open: false }, ONE),
@@ -18,12 +18,12 @@
     // 200선 이탈 기간: 가격이 200선 한쪽에 머문 시간으로 등급(1·2·3티어)을 매기고, 그 세기(s1·s2·s3, %)만큼 7개 장세의 점수에 곱한다.
     // b_* = 200선 "아래"일 때 각 장세 점수에 더할 %. 200선 "위"일 때는 좌우 대칭(하락↔상승)으로 적용.
     dur: { on: true, open: false, basis: 'stay', h1: 72, h2: 24, h3: 12, tol: 2, s1: 100, s2: 60, s3: 30,
-      dist: true, dmin: 1, dmax: 8, rec: true, rh: 2, ra: 40, rr: 25,
+      dist: true, dmin: 0.3, dmax: 2.5, rec: true, rh: 2, ra: 40, rr: 25,
       b_panicSell: 20, b_downOne: 40, b_down: 40, b_range: 0, b_up: -30, b_upOne: -40, b_panicBuy: 0 },
     // 거래량 가중 밴드 중앙선: 선 색(민트=상승·보라=하락)과 가격-선 거리(%)를 각 장세 점수에 곱한다. b_* = 보라(하락)일 때·가격이 선 아래일 때 더할 %, 민트·위쪽은 좌우 대칭
-    vwb: { on: true, open: false, len: 24, smooth: 14, mult: 1, ss: 100, dist: true, dmin: 0.5, dmax: 4,
-      b_panicSell: 10, b_downOne: 25, b_down: 30, b_range: 0, b_up: -25, b_upOne: -30, b_panicBuy: 0 },
-    common: { smooth: 3, stick: 0.1, wh: 6, wr: 8 }
+    vwb: { on: true, open: false, len: 24, smooth: 14, mult: 1, ss: 100, dist: true, dmin: 0.15, dmax: 1.2,
+      b_panicSell: 5, b_downOne: 12, b_down: 15, b_range: 0, b_up: -12, b_upOne: -15, b_panicBuy: 0 },
+    common: { smooth: 3, stick: 0.1, wh: 6, wr: 8, vw: 30, vfix: 0 }
   };
   var MIRROR = { panicSell: 'panicBuy', panicBuy: 'panicSell', downOne: 'upOne', upOne: 'downOne', down: 'up', up: 'down', range: 'range' };
   B.KEYS = KEYS;
@@ -37,6 +37,22 @@
   }
   function cl(x) { return x < 0 || x !== x ? 0 : x > 1 ? 1 : x; }
 
+  // ---- 변동성: 하루(24시간) 고저폭(%)을 최근 vw일 평균낸 값. 며칠 단위 기준(수익률·낙폭·200선 거리 등)은 이 값의 몇 배인지로 잰다.
+  //      vfix > 0이면 측정 대신 그 값(%)을 고정으로 쓴다. 측정할 봉이 모자라는 앞부분은 3.4%(BTC 평균)로 대신한다.
+  function volPct(d, cm) {
+    var N = d.c.length, bph = N > 1 ? 3600 / (d.t[1] - d.t[0]) : 12, n24 = Math.max(2, Math.round(24 * bph)), W = Math.max(n24, Math.round(cm.vw * n24)), out = new Array(N), rr = new Array(N), i, k, sum = 0, cnt = 0,
+        qh = [], ql = [];
+    for (i = 0; i < N; i++) {
+      if (cm.vfix > 0) { out[i] = cm.vfix; continue; }
+      while (qh.length && d.h[qh[qh.length - 1]] <= d.h[i]) qh.pop(); qh.push(i); while (qh[0] <= i - n24) qh.shift();
+      while (ql.length && d.l[ql[ql.length - 1]] >= d.l[i]) ql.pop(); ql.push(i); while (ql[0] <= i - n24) ql.shift();
+      rr[i] = i >= n24 - 1 ? (d.h[qh[0]] - d.l[ql[0]]) / d.c[i] * 100 : null;
+      if (rr[i] != null) { sum += rr[i]; cnt++; }
+      k = i - W; if (k >= 0 && rr[k] != null) { sum -= rr[k]; cnt--; }
+      out[i] = cnt >= n24 ? sum / cnt : 3.4;
+    }
+    return out;
+  }
   // ---- 며칠 단위 원웨이 점수: 48시간 수익률·24시간 낙폭·24시간 아래마감 비율·24시간 거래량(7일 평균 대비) 4개의 기하평균.
   //      th 이상이면 시작, 20이평 위 마감이 eh시간 이어지면 끝(em = ATR 배수만큼 위여야 인정)
   function multiScore(d, A, P, dir, base) {
@@ -52,7 +68,7 @@
       var ext = dn ? -1e18 : 1e18;
       for (k = i - n24 + 1; k <= i; k++) { if (dn ? d.h[k] > ext : d.l[k] < ext) ext = dn ? d.h[k] : d.l[k]; }
       var ret = (d.c[i] / d.c[i - nr] - 1) * 100 * (dn ? -1 : 1), dd = (d.c[i] / ext - 1) * 100 * (dn ? -1 : 1), fr = (pre[i + 1] - pre[i + 1 - n24]) / n24, vr = vS[i] / vL[i];
-      var comp = [cl(ret / P.rx), cl(dd / P.dx), cl(fr / P.bf), cl(vr / P.vh)], g = 1, rv = rs ? rs[i] : null;
+      var vp = base.vol[i], comp = [cl(ret / vp / P.rx), cl(dd / vp / P.dx), cl(fr / P.bf), cl(vr / P.vh)], g = 1, rv = rs ? rs[i] : null;
       if (rs && rv != null) comp.push(cl(dn ? (50 - rv) / (50 - P.rk) : (rv - 50) / (50 - P.rk)));
       for (k = 0; k < comp.length; k++) g *= Math.max(0.02, comp[k]);
       var soft = Math.pow(g, 1 / comp.length);
@@ -62,7 +78,7 @@
         if (run >= eb) on = false;
       }
       out[i] = on ? Math.max(soft, 0.85) : soft * 0.9;
-      info[i] = { ret: ret, dd: dd, fr: fr, vr: vr, rsi: rv, soft: soft, active: on };
+      info[i] = { ret: ret, dd: dd, vp: vp, fr: fr, vr: vr, rsi: rv, soft: soft, active: on };
     }
     return { s: out, info: info };
   }
@@ -121,13 +137,13 @@
   }
 
   // ---- 200선 이탈 기간: 봉마다 방향(+1 위 / -1 아래), 머문 시간, 등급, 세기(0~1)
-  function durEffect(d, P, A) {
+  function durEffect(d, P, A, vol) {
     var N = d.c.length, s200 = B.sma(d.c, 200), ht = B.holdTiers(d, s200, { tol: P.tol, h1: P.h1, h2: P.h2, h3: P.h3 }), ev = ht.ev, j = 0, lastTier = null, i;
-    var out = { side: new Array(N), hours: new Array(N), tier: new Array(N), str: new Array(N), dist: new Array(N), dstr: new Array(N), dside: new Array(N) }, ST = { 0: 0, 1: P.s1 / 100, 2: P.s2 / 100, 3: P.s3 / 100 };
+    var out = { side: new Array(N), hours: new Array(N), tier: new Array(N), str: new Array(N), dist: new Array(N), distX: new Array(N), vol: vol, dstr: new Array(N), dside: new Array(N) }, ST = { 0: 0, 1: P.s1 / 100, 2: P.s2 / 100, 3: P.s3 / 100 };
     function tierOf(h) { return h >= P.h1 ? 1 : h >= P.h2 ? 2 : h >= P.h3 ? 3 : 0; }
     for (i = 0; i < N; i++) {      // 200선과의 거리(%): 멀수록 세기가 커진다 (dmin% 이하는 0, dmax% 이상은 100%)
-      var dp = s200[i] == null ? 0 : (d.c[i] / s200[i] - 1) * 100, ad = Math.abs(dp);
-      out.dist[i] = dp; out.dside[i] = dp < 0 ? -1 : dp > 0 ? 1 : 0; out.dstr[i] = P.dist && s200[i] != null && P.dmax > P.dmin ? cl((ad - P.dmin) / (P.dmax - P.dmin)) : 0;
+      var dp = s200[i] == null ? 0 : (d.c[i] / s200[i] - 1) * 100, ad = Math.abs(dp) / vol[i];
+      out.dist[i] = dp; out.distX[i] = dp / vol[i]; out.dside[i] = dp < 0 ? -1 : dp > 0 ? 1 : 0; out.dstr[i] = P.dist && s200[i] != null && P.dmax > P.dmin ? cl((ad - P.dmin) / (P.dmax - P.dmin)) : 0;
     }
     for (i = 0; i < N; i++) {
       if (ht.hold[i] == null) { out.side[i] = 0; out.hours[i] = 0; out.tier[i] = 0; out.str[i] = 0; continue; }
@@ -147,8 +163,8 @@
     return out;
   }
   // 거래량 가중 밴드 중앙선의 영향
-  function vwbMult(cv, vb, d, j) {
-    var mu = {}, st = vb.st[j], tl = vb.tl[j], dp = tl ? (d.c[j] / tl - 1) * 100 : 0, ad = Math.abs(dp),
+  function vwbMult(cv, vb, d, j, vol) {
+    var mu = {}, st = vb.st[j], tl = vb.tl[j], dp = tl ? (d.c[j] / tl - 1) * 100 : 0, ad = Math.abs(dp) / vol[j],
         ds = cv.dist && tl && cv.dmax > cv.dmin ? cl((ad - cv.dmin) / (cv.dmax - cv.dmin)) : 0, ss = cv.ss / 100;
     KEYS.forEach(function (x) {
       var a = st ? Math.max(0, 1 + cv['b_' + (st < 0 ? x : MIRROR[x])] / 100 * ss) : 1, b = ds > 0 ? Math.max(0, 1 + cv['b_' + (dp < 0 ? x : MIRROR[x])] / 100 * ds) : 1;
@@ -174,12 +190,12 @@
   // 봉 j 시점의 200선 이탈 기간 요약
   function durAt(res, j) {
     var du = res.du, cd = res.cfg.dur;
-    return { on: cd.on, side: du.side[j], hours: du.hours[j], tier: du.tier[j], str: du.str[j], dist: du.dist[j], dstr: du.dstr[j], distOn: cd.dist, rdir: du.rdir[j], rhold: du.rhold[j], mult: durMult(cd, du, j) };
+    return { vol: du.vol[j], on: cd.on, side: du.side[j], hours: du.hours[j], tier: du.tier[j], str: du.str[j], dist: du.dist[j], dstr: du.dstr[j], distOn: cd.dist, rdir: du.rdir[j], rhold: du.rhold[j], mult: durMult(cd, du, j) };
   }
-  function vwbAt(res, j) { var r = vwbMult(res.cfg.vwb, res.vb, res.dd, j); r.on = res.cfg.vwb.on; return r; }
+  function vwbAt(res, j) { var r = vwbMult(res.cfg.vwb, res.vb, res.dd, j, res.base.vol); r.distX = r.dist / res.base.vol[j]; r.on = res.cfg.vwb.on; return r; }
   function analyse(d, cfgIn) {
     var cfg = merge(cfgIn), N = d.c.length, A = B.alligator(d), i, k, key;
-    var base = { a: B.atr(d, 14), s20: B.sma(d.c, 20), s50: B.sma(d.c, 50), va: B.sma(d.v, 20), vl: B.sma(d.v, 100) };
+    var base = { a: B.atr(d, 14), s20: B.sma(d.c, 20), s50: B.sma(d.c, 50), va: B.sma(d.v, 20), vl: B.sma(d.v, 100), vol: volPct(d, cfg.common) };
     var NONE = []; for (i = 0; i < N; i++) NONE.push({ s: 'none', ev: null });
     var Rdn = cfg.downOne.on && cfg.downOne.short ? B.regime(d, A, Object.assign({}, cfg.downOne, { only: 'down' })) : NONE,
         Rup = cfg.upOne.on && cfg.upOne.short ? B.regime(d, A, Object.assign({}, cfg.upOne, { only: 'up' })) : NONE;
@@ -201,7 +217,7 @@
     // 원웨이는 하락장(상승장)의 극단이라서, 원웨이 점수가 높으면 같은 방향 일반 장세 점수를 깎아 둘이 겹쳐 이기지 못하는 일을 막는다
     for (i = 0; i < N; i++) { S.down[i] *= 1 - 0.7 * S.downOne[i]; S.up[i] *= 1 - 0.7 * S.upOne[i]; S.range[i] *= 1 - 0.5 * Math.max(S.downOne[i], S.upOne[i]); }
     // 200선 이탈 기간의 영향: 등급 세기만큼 각 장세 점수에 (1 + b×세기)를 곱한다. 점수가 0이면 그대로 0(없는 근거를 만들지는 않는다)
-    var du = durEffect(d, cfg.dur, A), vb = B.vwb(d, { len: cfg.vwb.len, smooth: cfg.vwb.smooth, mult: cfg.vwb.mult });
+    var du = durEffect(d, cfg.dur, A, base.vol), vb = B.vwb(d, { len: cfg.vwb.len, smooth: cfg.vwb.smooth, mult: cfg.vwb.mult });
     if (cfg.dur.on) {
       for (i = 0; i < N; i++) {
         var mu = durMult(cfg.dur, du, i);
@@ -210,7 +226,7 @@
     }
     if (cfg.vwb.on) {
       for (i = 0; i < N; i++) {
-        var vm = vwbMult(cfg.vwb, vb, d, i).mult;
+        var vm = vwbMult(cfg.vwb, vb, d, i, base.vol).mult;
         KEYS.forEach(function (x) { S[x][i] *= vm[x]; });
       }
     }
@@ -261,8 +277,8 @@
       if (!X) { o[k] = P.short || P.multi ? [] : [{ t: '기준이 모두 꺼져 있어요 (며칠 단위 또는 12봉 기준을 켜세요)', ok: false }]; return; }
       if (X.m) {
         x = X.m; var sg = dn ? -1 : 1;
-        L.push({ t: P.rh + '시간 수익률 ' + f1(x.ret * sg) + '% (기준 ' + (sg * P.rx) + '%)', ok: x.ret >= P.rx });
-        L.push({ t: '24시간 고점 대비 ' + (dn ? '낙폭 ' : '상승 ') + f1(x.dd * sg) + '% (기준 ' + (sg * P.dx) + '%)', ok: x.dd >= P.dx });
+        L.push({ t: P.rh + '시간 수익률 ' + f1(x.ret * sg) + '% = 변동성의 ' + f1(x.ret * sg / x.vp) + '배 (기준 ' + (sg * P.rx) + '배 ≈ ' + f1(sg * P.rx * x.vp) + '%)', ok: x.ret / x.vp >= P.rx });
+        L.push({ t: '24시간 고점 대비 ' + (dn ? '낙폭 ' : '상승 ') + f1(x.dd * sg) + '% = 변동성의 ' + f1(x.dd * sg / x.vp) + '배 (기준 ' + (sg * P.dx) + '배 ≈ ' + f1(sg * P.dx * x.vp) + '%)', ok: x.dd / x.vp >= P.dx });
         L.push({ t: '24시간 중 세 선 ' + (dn ? '아래' : '위') + ' 마감 ' + Math.round(x.fr * 100) + '% (기준 ' + Math.round(P.bf * 100) + '%)', ok: x.fr >= P.bf });
         L.push({ t: '24시간 거래량 7일 평균의 ' + f1(x.vr) + '배 (기준 ' + P.vh + '배)', ok: x.vr >= P.vh });
         if (P.rk > 0 && x.rsi != null) L.push({ t: '느린 RSI(' + P.rn + ') ' + f1(x.rsi) + ' (기준 ' + (dn ? P.rk + ' 이하' : (100 - P.rk) + ' 이상') + ')', ok: dn ? x.rsi <= P.rk : x.rsi >= 100 - P.rk });
@@ -288,14 +304,14 @@
     else {
       var hh = D.hours >= 48 ? f1(D.hours / 24) + '일' : f1(D.hours) + '시간';
       o.dur = [{ t: '가격이 200선 ' + (D.side > 0 ? '위' : '아래') + '에 ' + hh + '째 (' + (D.tier ? D.tier + '티어, 세기 ' + Math.round(D.str * 100) + '%' : '12시간 미만이라 영향 없음') + ')', ok: D.tier > 0 }];
-      if (D.distOn) o.dur.push({ t: '200선과의 거리 ' + (D.dist >= 0 ? '+' : '') + f1(D.dist) + '% (' + c.dur.dmin + '% 이하 영향 없음, ' + c.dur.dmax + '% 이상 최대) → 세기 ' + Math.round(D.dstr * 100) + '%', ok: D.dstr > 0 });
+      if (D.distOn) o.dur.push({ t: '200선과의 거리 ' + (D.dist >= 0 ? '+' : '') + f1(D.dist) + '% = 변동성(하루 고저폭 ' + f1(D.vol) + '%)의 ' + f1(Math.abs(D.dist) / D.vol) + '배 (' + c.dur.dmin + '배 이하 영향 없음, ' + c.dur.dmax + '배 이상 최대) → 세기 ' + Math.round(D.dstr * 100) + '%', ok: D.dstr > 0 });
       if (c.dur.rec) o.dur.push(D.rdir ? { t: '1티어 이상 뒤 이빨선 ' + (D.rdir < 0 ? '위' : '아래') + ' 연속 마감 ' + f1(D.rhold) + '시간째 (' + c.dur.rh + '시간 이상이면 ' + (D.rdir < 0 ? '하락' : '상승') + ' 원웨이 −' + c.dur.ra + '%, 이후 1시간마다 같은 방향 −' + c.dur.rr + '%)', ok: D.rhold >= c.dur.rh } : { t: '회복 신호 대기 중 (200선 1티어 이상 뒤에 이빨선을 되찾으면 시작)', ok: false });
       if (D.on && (D.str > 0 || D.dstr > 0 || D.rdir)) o.dur.push({ t: '지금 곱해지는 값: ' + B.KEYS.map(function (k) { return nm[k].name + ' ×' + (Math.round(D.mult[k] * 100) / 100); }).join(' · '), ok: true });
       if (!D.on) o.dur.push({ t: '꺼져 있어서 점수에 반영되지 않아요', ok: false });
     }
     var V = vwbAt(res, i), cv = c.vwb, nmv = B.LABELS;
     o.vwb = [{ t: '중앙선 색: ' + (V.st > 0 ? '민트(상승)' : V.st < 0 ? '보라(하락)' : '미정(회색)'), ok: V.st !== 0 }];
-    if (cv.dist) o.vwb.push({ t: '가격과 중앙선의 거리 ' + (V.dist >= 0 ? '+' : '') + f1(V.dist) + '% (' + cv.dmin + '% 이하 영향 없음, ' + cv.dmax + '% 이상 최대) → 세기 ' + Math.round(V.dstr * 100) + '%', ok: V.dstr > 0 });
+    if (cv.dist) o.vwb.push({ t: '가격과 중앙선의 거리 ' + (V.dist >= 0 ? '+' : '') + f1(V.dist) + '% = 변동성의 ' + f1(Math.abs(V.distX)) + '배 (' + cv.dmin + '배 이하 영향 없음, ' + cv.dmax + '배 이상 최대) → 세기 ' + Math.round(V.dstr * 100) + '%', ok: V.dstr > 0 });
     o.vwb.push(cv.on ? { t: '지금 곱해지는 값: ' + B.KEYS.map(function (k) { return nmv[k].name + ' ×' + (Math.round(V.mult[k] * 100) / 100); }).join(' · '), ok: true } : { t: '꺼져 있어서 점수에 반영되지 않아요', ok: false });
     return o;
   }
