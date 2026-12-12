@@ -6,15 +6,23 @@ var R2 = {
   seed: 1000, base: 25, fee: 0.0007, cap: 300,           // 합계 증거금 상한(달러)
   lev: { 'BTC-USDT-SWAP': 3, 'ETH-USDT-SWAP': 2, QQQUSDT: 2.5, SOXXUSDT: 3 },
   stopM: 0.10,         // 증거금 손실 한도(−10%)
-  adds: [1, 4],        // 2차, 3차 추가 매수 = 기본 × 이 배수
-  levels: ['20선', '50선', '200선'], entryLevels: ['20선', '50선'],
+  adds: [1],           // 추가 매수 배수(기본×). 길이 = 추가 횟수 (지금은 2차까지만)
+  levels: ['20선', '50선', '200선'], entryLevels: ['20선', '50선', '200선', '직전고점', '직전저점'], pvh: 3, pvmax: 72,
   touch: 0.15, from: 6, stopPad: 0.3, tgtH: 48, maxH: 120, minRR: 1.2,
   grade: true, resetAfterLoss: true, regimeExit: true,
   allow: { down: -1, downOne: -1, up: 1, upOne: 1 }
 };
 function run2(d, inst, R) {
   var res = B.analyse(d, B.defaults()), N = d.c.length, bph = 3600 / (d.t[1] - d.t[0]), lev = R.lev[inst] || 2, mas = res.mas, trades = [], pos = null, pnl = 0, peak = 0, dd = 0, lastLoss = false, restUntil = 0, loss = 0;
-  function lvl(nm) { for (var k = 0; k < mas.length; k++) if (mas[k].name === nm) return mas[k].arr; return null; }
+  var ext = {}, kp = Math.round(R.pvh * bph); ['직전고점', '직전저점'].forEach(function (nm) {   // 직전 고점/저점: 좌우 pvh시간 중 최고(최저)인 스윙, 오른쪽 확인이 끝난 뒤부터, pvmax시간 안의 것만
+    var a = new Array(N), cur = null, at = -1, hi = nm === '직전고점', j, q;
+    for (j = 0; j < N; j++) {
+      q = j - kp; if (q >= kp) { var ok = true, z; for (z = q - kp; z <= j; z++) if (hi ? d.h[z] > d.h[q] : d.l[z] < d.l[q]) { ok = false; break; } if (ok) { cur = hi ? d.h[q] : d.l[q]; at = q; } }
+      a[j] = cur !== null && (j - at) / bph <= R.pvmax ? cur : null;
+    }
+    ext[nm] = a;
+  });
+  function lvl(nm) { if (ext[nm]) return ext[nm]; for (var k = 0; k < mas.length; k++) if (mas[k].name === nm) return mas[k].arr; return null; }
   function fill(px, m) { var not = m * lev; pos.cost += not * R.fee / 2; var tot = pos.not + not; pos.avg = (pos.avg * pos.not + px * not) / tot; pos.not = tot; pos.m += m; }
   function close(i, px, why) {
     var g = pos.side * (px / pos.avg - 1) * pos.not - pos.cost - pos.not * R.fee / 2; pnl += g; trades.push({ g: g, m: pos.m, nAdd: pos.n - 1, why: why, side: pos.side, i0: pos.i0, i1: i, base: pos.b });
@@ -33,11 +41,11 @@ function run2(d, inst, R) {
     var v = res.base.vol[i] / 100, lab = res.labels[i];
     if (pos) {
       if (pos.side > 0 ? d.l[i] <= pos.stop : d.h[i] >= pos.stop) { close(i, pos.stop, '손절'); continue; }
-      if (pos.n < 3) {                         // 추가 매수: 숏=위의 다음 이평선, 롱=아래의 다음 이평선 또는 패닉셀
+      if (pos.n <= R.adds.length) {                         // 추가 매수: 숏=위의 다음 이평선, 롱=아래의 다음 이평선 또는 패닉셀
         var trig = null;
         R.levels.forEach(function (nm) { var a = lvl(nm); if (!a || a[i] == null) return; var L = a[i]; if (pos.side < 0 ? (L > pos.lastP && d.h[i] >= L) : (L < pos.lastP && d.l[i] <= L)) if (trig === null || (pos.side < 0 ? L < trig : L > trig)) trig = L; });
         if (trig === null && pos.side > 0 && lab === 'panicSell' && d.c[i] < pos.lastP) trig = d.c[i];
-        if (trig !== null) { var m = Math.min(pos.b * R.adds[pos.n - 1], R.cap - pos.m); if (m > 0) { fill(trig, m); pos.n++; pos.lastP = trig; setStop(i); if (pos.side < 0 ? d.h[i] >= pos.stop : d.l[i] <= pos.stop) { close(i, pos.stop, '손절'); continue; } } else pos.n = 3; }
+        if (trig !== null) { var m = Math.min(pos.b * R.adds[pos.n - 1], R.cap - pos.m); if (m > 0) { fill(trig, m); pos.n++; pos.lastP = trig; setStop(i); if (pos.side < 0 ? d.h[i] >= pos.stop : d.l[i] <= pos.stop) { close(i, pos.stop, '손절'); continue; } } else pos.n = R.adds.length + 1; }
       }
       if (pos.side > 0 ? d.h[i] >= pos.tgt : d.l[i] <= pos.tgt) { close(i, pos.tgt, '목표'); continue; }
       if (R.regimeExit && R.allow[lab] !== undefined && R.allow[lab] === -pos.side) { close(i, d.c[i], '장세반대'); continue; }
@@ -47,7 +55,8 @@ function run2(d, inst, R) {
     if (i < restUntil || R.allow[lab] === undefined) continue;
     var side = R.allow[lab], k = Math.round(R.from * bph), best = null;
     R.entryLevels.forEach(function (nm) {
-      var a = lvl(nm), L = a && a[i]; if (L == null || a[i - k] == null) return;
+      if ((nm === '직전고점' && R.allow[lab] > 0) || (nm === '직전저점' && R.allow[lab] < 0)) return;
+      var a = lvl(nm), L = a && a[i]; if (L == null) return;
       var lo = Infinity, hi = -Infinity, j; for (j = i - k; j < i; j++) { lo = Math.min(lo, d.l[j]); hi = Math.max(hi, d.h[j]); }
       var near = Math.abs(d.c[i] - L) / L <= R.touch * v;
       if (side < 0 && d.h[i] >= L * (1 - R.touch * v) && hi < L * (1 + R.touch * v) && near) best = best || { lv: nm, L: L };
