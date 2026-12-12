@@ -32,7 +32,7 @@
     // 아직 못 넘고 선에 nd배 안으로 붙으면 저항 앞에선 상승 원웨이·패닉바이를, 지지 위에선 하락 원웨이·패닉셀을 near%까지 낮춘다
     // 롱·숏 추천(표시용, 주문 아님): 장세 비율에 방향값(st: 롱+1 ~ 숏−1)과 진입 의욕(act)을 곱해 합친다. 한쪽 원웨이 비율이 ow 이상이면 반대 방향은 0%(역추세 금지)
     pos: { on: true, ow: 0.35, gap: 0.5, st: { panicSell: 0, downOne: -1, down: -0.6, range: 0, up: 0.6, upOne: 1, panicBuy: 0 }, act: { panicSell: 0, downOne: 1, down: 0.6, range: 0.25, up: 0.6, upOne: 1, panicBuy: 0 } },
-    lines: { on: true, items: [], brk: 30, near: 15, nd: 0.5, tol: 0.15, hold: 72 },
+    lines: { on: true, items: [], brk: 30, near: 15, rt: 15, nd: 0.5, tol: 0.15, hold: 72 },
     common: { smooth: 3, stick: 0.1, asym: true, smUp: 6, smDn: 2, stUp: 0.2, stDn: 0.05, wh: 6, wr: 8, vw: 30, vfix: 0, mx: 50 }
   };
   var MIRROR = { panicSell: 'panicBuy', panicBuy: 'panicSell', downOne: 'upOne', upOne: 'downOne', down: 'up', up: 'down', range: 'range' };
@@ -162,31 +162,45 @@
       '<div style="display:flex;height:10px;border-radius:5px;overflow:hidden;background:#2a2f3c;margin-top:3px"><i style="width:' + p.long + '%;background:#26a69a"></i><i style="width:' + p.short + '%;background:#ef5350"></i></div>' +
       '<div style="font-size:12px;color:#8a90a0;margin-top:3px">' + p.why.join(' · ') + ' <span style="opacity:.7">(참고용 · 주문 아님)</span></div></div>';
   };
-  // ---- 내 선: items[{k:'res'|'sup', t1,p1,t2,p2, on}] (시간·가격으로 저장, 봉 종류와 무관). 선은 t2 이후 봉부터 평가한다
+  // ---- 내 선: items[{t1,p1,t2,p2, on}] (시간·가격으로 저장, 봉 종류와 무관). 선은 t2 이후 봉부터 평가한다. 저항선/지지선을 따로 정하지 않는다:
+  //      가격이 선 위에 있으면 선이 지지, 아래에 있으면 저항으로 본다. 단계: ① 선에 가까워짐(위=지지 시험, 아래=저항 시험) ② 종가가 선을 tol배 넘으면 돌파/이탈
+  //      ③ 돌파 뒤 선으로 되돌아오면 리테스트(뚫린 저항은 지지로, 깨진 지지는 저항으로 바뀌어 받는지 확인) ④ 선을 도로 넘으면 가짜 돌파(→ 반대쪽 돌파로 처리)
   function lineCalc(d, L, base) {
-    var N = d.c.length, items = (L.items || []).filter(function (x) { return x.on !== false && x.t2 > x.t1; }), mu = new Array(N), txt = new Array(N), bph = N > 1 ? 3600 / (d.t[1] - d.t[0]) : 12, st = [], i, q, k, m;
+    var N = d.c.length, items = (L.items || []).filter(function (x) { return x.on !== false && x.t2 > x.t1; }), mu = new Array(N), txt = new Array(N), bph = N > 1 ? 3600 / (d.t[1] - d.t[0]) : 12, i, q, m, S = [];
     if (!items.length) return null;
-    for (q = 0; q < items.length; q++) st.push(-1);
+    for (q = 0; q < items.length; q++) S.push({ pside: 0, dir: 0, bi: -1, exc: 0 });
+    var UPK = ['up', 'upOne', 'panicBuy'], DNK = ['down', 'downOne', 'panicSell'];
+    function mulK(o, keys, f) { var n; for (n = 0; n < keys.length; n++) o[keys[n]] *= Math.max(0.05, f); }
     for (i = 0; i < N; i++) {
       var v = (base.vol[i] != null ? base.vol[i] : 3.4) * d.c[i] / 100, o = {}, tx = [];
       KEYS.forEach(function (x) { o[x] = 1; });
       for (q = 0; q < items.length; q++) {
-        var it = items[q], res = it.k === 'res';
-        if (d.t[i] < it.t2) { st[q] = -1; continue; }
-        var ln = it.p1 + (it.p2 - it.p1) * (d.t[i] - it.t1) / (it.t2 - it.t1), dist = (d.c[i] - ln) / v, sg = res ? 1 : -1, brk = sg * dist > L.tol;
-        if (brk) {
-          if (st[q] < 0) st[q] = i;
-          var hrs = (i - st[q]) / bph, s = cl(sg * dist / 1) * cl(1 - hrs / Math.max(1, L.hold)), g = L.brk / 100 * s;
-          var up = res ? ['up', 'upOne', 'panicBuy'] : ['down', 'downOne', 'panicSell'], dn = res ? ['down', 'downOne', 'panicSell'] : ['up', 'upOne', 'panicBuy'];
-          for (m = 0; m < 3; m++) { o[up[m]] *= 1 + g; o[dn[m]] *= Math.max(0.05, 1 - g); }
-          if (s > 0.05) tx.push((res ? '저항선 돌파' : '지지선 이탈') + ' ' + Math.round(hrs * 10) / 10 + '시간째');
-        } else {
-          st[q] = -1;
-          if (Math.abs(dist) <= L.nd && sg * dist > -L.nd) {
-            var f = L.near / 100 * (1 - Math.abs(dist) / L.nd), t2 = res ? ['upOne', 'panicBuy'] : ['downOne', 'panicSell'];
-            for (m = 0; m < 2; m++) o[t2[m]] *= Math.max(0.05, 1 - f);
-            tx.push((res ? '저항선' : '지지선') + ' ' + (res ? '앞' : '위') + ' ' + Math.abs(Math.round(dist * 10) / 10) + '배 거리');
+        var it = items[q], st = S[q];
+        if (d.t[i] < it.t2) continue;
+        var ln = it.p1 + (it.p2 - it.p1) * (d.t[i] - it.t1) / (it.t2 - it.t1), dist = (d.c[i] - ln) / v, side = dist > L.tol ? 1 : dist < -L.tol ? -1 : 0;
+        if (side !== 0 && st.pside !== 0 && side !== st.pside) { st.dir = side; st.bi = i; st.exc = 0; }       // 새 돌파/이탈 (가짜 돌파 뒤 반대쪽도 여기로 들어옴)
+        if (side !== 0) st.pside = side;
+        var cur = st.pside, hrs = st.dir !== 0 ? (i - st.bi) / bph : 1e9;
+        if (st.dir !== 0) st.exc = Math.max(st.exc, st.dir * dist);
+        if (st.dir !== 0 && hrs <= L.hold) {
+          var up = st.dir > 0 ? UPK : DNK, dn = st.dir > 0 ? DNK : UPK, nm = st.dir > 0 ? '위로 돌파' : '아래로 이탈';
+          if (side === st.dir) {         // ② 돌파 유지 중
+            var s = cl(st.dir * dist / 1) * cl(1 - hrs / Math.max(1, L.hold)), g = L.brk / 100 * s;
+            mulK(o, up, 1 + g); mulK(o, dn, 1 - g);
+            if (s > 0.05) tx.push('선 ' + nm + ' ' + Math.round(hrs * 10) / 10 + '시간째');
           }
+          if (st.exc >= 0.8 && Math.abs(dist) <= L.nd && st.dir * dist > -L.tol) {   // ③ 돌파한 뒤 선 근처로 되돌아옴 = 리테스트
+            var rf = L.rt / 100 * (1 - Math.abs(dist) / L.nd);
+            mulK(o, up, 1 + rf); mulK(o, dn, 1 - rf);
+            tx.push('돌파 뒤 리테스트 중 · ' + (st.dir > 0 ? '뚫린 선이 지지로 바뀌는지 확인 (버티면 상승 쪽)' : '깨진 선이 저항으로 바뀌는지 확인 (밀리면 하락 쪽)'));
+            continue;
+          }
+          if (side === st.dir) continue;
+        }
+        if (Math.abs(dist) <= L.nd) {      // ① 선에 가까워짐: 위에선 지지, 아래에선 저항으로 본다
+          var f = L.near / 100 * (1 - Math.abs(dist) / L.nd);
+          if (cur > 0) { mulK(o, ['downOne', 'panicSell'], 1 - f); tx.push('선 위에서 지지 시험 ' + Math.abs(Math.round(dist * 10) / 10) + '배 거리'); }
+          else if (cur < 0) { mulK(o, ['upOne', 'panicBuy'], 1 - f); tx.push('선 아래에서 저항 시험 ' + Math.abs(Math.round(dist * 10) / 10) + '배 거리'); }
         }
       }
       mu[i] = o; txt[i] = tx;
