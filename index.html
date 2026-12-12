@@ -115,6 +115,7 @@
     var s = $('state'); s.style.borderLeftColor = L[k0].color;
     s.innerHTML = '<canvas id="pie" width="96" height="96"></canvas><h2 style="color:' + L[k0].color + '">' + L[k0].name + '</h2><p>' + L[k0].guide + '</p><p>' +
       top.map(function (k) { return L[k].name + ' ' + Math.round(res.W[k][i] * 100) + '%'; }).join(' · ') + '</p>' +
+      B.watch(res, i).map(function (w) { return '<p style="color:#ffb74d">⚠ ' + w.t + '</p>'; }).join('') +
       (curT == null || i === data.t.length - 1 ? '' : '<p style="color:#5b9dff">▮ 세로선 시점 ' + fmt(data.t[i]) + '</p>');
     JunoCards.pie($('pie'), res, i);
     JunoCards.update(res, i);

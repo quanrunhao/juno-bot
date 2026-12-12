@@ -88,12 +88,16 @@
       cb.addEventListener('change', function () { P.on = cb.checked; view(); fire(); });
     });
     var cm = ce('div', 'cmn');
-    var s1 = ce('span', '', '비율 부드럽게 '), i1 = ce('input'), s2 = ce('span', '', '바뀜 방지 '), i2 = ce('input');
+    var s1 = ce('span', '', '비율 부드럽게 '), i1 = ce('input'), s2 = ce('span', '', '바뀜 방지 '), i2 = ce('input'), s3 = ce('span', '', '주의 문구: 비교 '), i3 = ce('input'), i4 = ce('input');
     i1.type = 'number'; i1.step = 1; i1.value = cfg.common.smooth; s1.appendChild(i1); s1.appendChild(document.createTextNode('봉'));
     i2.type = 'number'; i2.step = 0.05; i2.value = cfg.common.stick; s2.appendChild(i2); s2.appendChild(document.createTextNode(' (1·2위 비율 차가 이보다 작으면 직전 장세 유지)'));
     i1.addEventListener('change', function () { var v = parseFloat(i1.value); if (v === v) { cfg.common.smooth = v; fire(); } });
     i2.addEventListener('change', function () { var v = parseFloat(i2.value); if (v === v) { cfg.common.stick = v; fire(); } });
-    cm.appendChild(s1); cm.appendChild(s2); host.appendChild(cm);
+    i3.type = 'number'; i3.step = 1; i3.value = cfg.common.wh; s3.appendChild(i3); s3.appendChild(document.createTextNode('시간 전보다 '));
+    i4.type = 'number'; i4.step = 1; i4.value = cfg.common.wr; s3.appendChild(i4); s3.appendChild(document.createTextNode('%p 이상 오르면 알림 (시간 0이면 끔)'));
+    i3.addEventListener('change', function () { var v = parseFloat(i3.value); if (v === v) { cfg.common.wh = v; fire(); } });
+    i4.addEventListener('change', function () { var v = parseFloat(i4.value); if (v === v) { cfg.common.wr = v; fire(); } });
+    cm.appendChild(s1); cm.appendChild(s2); cm.appendChild(s3); host.appendChild(cm);
     bo.addEventListener('click', function () { B.KEYS.concat(['dur']).forEach(function (k) { cfg[k].open = true; els[k].view(); els[k].fill(); }); save(); });
     bc.addEventListener('click', function () { B.KEYS.concat(['dur']).forEach(function (k) { cfg[k].open = false; els[k].view(); }); save(); });
     br.addEventListener('click', function () { if (confirm('7칸의 기준을 모두 기본값으로 되돌릴까요?')) { cfg = B.merge(null); build(host); fire(); } });

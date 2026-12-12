@@ -80,7 +80,8 @@
     var top = B.KEYS.filter(function (k) { return res.cfg[k].on; }).sort(function (a, b) { return res.W[b][i] - res.W[a][i]; }).slice(0, 3);
     var s = $('state'); s.style.borderLeftColor = L[k0].color;
     s.innerHTML = '<canvas id="pie" width="96" height="96"></canvas><h2 style="color:' + L[k0].color + '">' + L[k0].name + '</h2><p>' + L[k0].guide + '</p><p>' +
-      top.map(function (k) { return L[k].name + ' ' + Math.round(res.W[k][i] * 100) + '%'; }).join(' · ') + '</p>';
+      top.map(function (k) { return L[k].name + ' ' + Math.round(res.W[k][i] * 100) + '%'; }).join(' · ') + '</p>' +
+      B.watch(res, i).map(function (w) { return '<p style="color:#ffb74d">⚠ ' + w.t + '</p>'; }).join('');
     JunoCards.pie($('pie'), res); JunoCards.update(res);
     $('log').innerHTML = '<b>최근 장세 변화</b>' + res.ev.slice(-12).reverse().map(function (e) {
       return '<div style="color:' + L[e.to].color + '">' + fmt(d.t[e.i]) + ' · ' + L[e.from].name + ' → ' + L[e.to].name + '</div>'; }).join('');

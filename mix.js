@@ -19,7 +19,7 @@
     // b_* = 200선 "아래"일 때 각 장세 점수에 더할 %. 200선 "위"일 때는 좌우 대칭(하락↔상승)으로 적용.
     dur: { on: true, open: false, basis: 'stay', h1: 72, h2: 24, h3: 12, tol: 2, s1: 100, s2: 60, s3: 30,
       b_panicSell: 20, b_downOne: 40, b_down: 40, b_range: 0, b_up: -30, b_upOne: -40, b_panicBuy: 0 },
-    common: { smooth: 3, stick: 0.1 }
+    common: { smooth: 3, stick: 0.1, wh: 6, wr: 8 }
   };
   var MIRROR = { panicSell: 'panicBuy', panicBuy: 'panicSell', downOne: 'upOne', upOne: 'downOne', down: 'up', up: 'down', range: 'range' };
   B.KEYS = KEYS;
@@ -184,9 +184,24 @@
     }
     var ev = [];
     for (i = 1; i < N; i++) if (labels[i] !== labels[i - 1]) ev.push({ i: i, from: labels[i - 1], to: labels[i] });
-    return { cfg: cfg, A: A, base: base, S: S, W: W, labels: labels, ev: ev, info: info, du: du, dur: durAt({ cfg: cfg, du: du }, N - 1), R: { down: Rdn, up: Rup } };
+    return { bph: N > 1 ? 3600 / (d.t[1] - d.t[0]) : 12, cfg: cfg, A: A, base: base, S: S, W: W, labels: labels, ev: ev, info: info, du: du, dur: durAt({ cfg: cfg, du: du }, N - 1), R: { down: Rdn, up: Rup } };
   }
 
+  // 대표 장세 옆에 붙일 주의 문구: 최근 wh시간 사이 비율이 wr%p 이상 오르고 지금 12% 이상인 장세를 알려 준다. 대표 장세가 빠르게 줄고 있으면 그것도 알려 준다
+  function watch(res, i) {
+    var c = res.cfg.common, nb = Math.max(1, Math.round(c.wh * (res.bph || 12))), j = Math.max(0, i - nb), cur = res.labels[i], out = [], L = B.LABELS, rise = c.wr / 100;
+    if (c.wh <= 0 || i - j < 1) return out;
+    function pc(x) { return Math.round(x * 100); }
+    KEYS.forEach(function (k) {
+      if (!res.cfg[k].on || k === cur) return;
+      var a = res.W[k][j], b = res.W[k][i];
+      if (b - a >= rise && b >= 0.12) out.push({ key: k, d: b - a, t: L[k].name + ' 비율이 ' + c.wh + '시간 전 ' + pc(a) + '% → 지금 ' + pc(b) + '%로 높아지고 있어요 · ' + L[k].guide.replace(' (임시 기준)', '') });
+    });
+    out.sort(function (a, b) { return b.d - a.d; });
+    out = out.slice(0, 2);
+    if (cur !== 'none' && res.cfg[cur].on && res.W[cur][j] - res.W[cur][i] >= rise * 1.5) out.push({ key: cur, d: 0, t: L[cur].name + ' 비율이 ' + c.wh + '시간 전 ' + pc(res.W[cur][j]) + '% → 지금 ' + pc(res.W[cur][i]) + '%로 줄고 있어요 · 장세가 바뀔 수 있어요' });
+    return out;
+  }
   // 마지막 봉 기준으로, 각 칸의 기준에 지금 값이 얼마인지 글로 풀어 준다 (칸을 펼쳤을 때 보여줌)
   function explain(res, idx) {
     var i = idx == null ? res.labels.length - 1 : idx, c = res.cfg, o = {}, f1 = function (x) { return (Math.round(x * 10) / 10).toFixed(1); };
@@ -231,6 +246,6 @@
     }
     return o;
   }
-  B.DEFAULTS = DEFAULTS; B.defaults = defaults; B.merge = merge; B.analyse = analyse; B.explain = explain; B.durAt = durAt;
+  B.DEFAULTS = DEFAULTS; B.defaults = defaults; B.merge = merge; B.analyse = analyse; B.explain = explain; B.durAt = durAt; B.watch = watch;
   if (typeof module !== 'undefined' && module.exports) module.exports = B;
 })(typeof window !== 'undefined' ? window : globalThis);
