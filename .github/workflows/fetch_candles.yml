@@ -1,5 +1,5 @@
 name: 시세 데이터 받기
-# 백테스트·소거 실험용 봉 데이터를 OKX 에서 받아 data/ 에 저장한다. Actions 탭에서 "Run workflow" 로 직접 실행.
+# 백테스트·소거 실험용 봉 데이터를 OKX(BTC·ETH)와 Bybit(QQQUSDT·SOXXUSDT)에서 받아 data/ 에 저장한다. Actions 탭에서 "Run workflow" 로 직접 실행.
 on:
   workflow_dispatch:
     inputs:
@@ -9,6 +9,9 @@ on:
       days:
         description: '며칠 치'
         default: '182'
+      insts:
+        description: '종목(쉼표로 구분). OKX는 BTC-USDT-SWAP, Bybit는 QQQUSDT'
+        default: 'BTC-USDT-SWAP,ETH-USDT-SWAP,QQQUSDT,SOXXUSDT'
 
 permissions:
   contents: write
@@ -26,7 +29,8 @@ jobs:
         env:
           BAR: ${{ inputs.bar }}
           DAYS: ${{ inputs.days }}
-        run: python3 scripts/fetch_candles.py "$BAR" "$DAYS"
+          INSTS: ${{ inputs.insts }}
+        run: python3 scripts/fetch_candles.py "$BAR" "$DAYS" "$INSTS"
       - name: 저장
         run: |
           git config user.name "juno-bot"

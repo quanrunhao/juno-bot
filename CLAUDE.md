@@ -43,3 +43,6 @@ Juno Chart의 짝 프로젝트: 5분봉 장세 판별(원웨이/일반장) + 자
 ## 롱·숏 추천 (표시용)
 - `mix.js B.position/positionHTML`(cfg.pos): 장세 비율(내 선·200선·밴드·박스 등이 이미 반영됨) × 방향값 st(원웨이 ±1, 하락장/상승장 ±0.6, 횡보·패닉 0)로 롱% 계산, 진입 의욕 = Σ비율×act × 확신(1·2등 차이가 작으면 낮춤). 한쪽 원웨이 비율이 ow(0.35) 이상이면 반대 방향 0%(역추세 금지 울타리). index/bot 상태 카드에 막대로 표시. 주문은 하지 않는다.
 - 하락 원웨이 정답 구간 3개에서 롱 평균 2~8%, 숏 위주 91~100%. 방향값·문턱은 시작값이며 수익 검증은 아직 없다(백테스트 필요).
+
+## 시세 데이터 받기 (Bybit 추가)
+- `scripts/fetch_candles.py`: 종목 이름에 "-"가 없으면 Bybit v5 kline(linear, 최신이 앞·1000봉씩, `end`로 거슬러 감, 마감 안 된 봉 버림), 있으면 OKX. 워크플로 입력 `insts`(기본 BTC·ETH·QQQUSDT·SOXXUSDT). 로컬 가짜 서버로 페이징·마지막 봉 제외 확인함. 실제 Bybit는 샌드박스에서 못 닿아 미확인 — GitHub 러너(미국 IP)에서 막히면 PC에서 `python3 scripts/fetch_candles.py 15m 182 QQQUSDT,SOXXUSDT` 실행 후 data/*.csv 커밋.

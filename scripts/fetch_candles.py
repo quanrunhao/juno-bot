@@ -1,10 +1,12 @@
-"""OKX 무기한 스왑 봉을 과거까지 받아 data/ 에 CSV 로 저장한다. (백테스트·소거 실험용 데이터)
-사용: python3 scripts/fetch_candles.py [봉=15m] [일수=182] [종목,종목...=BTC-USDT-SWAP,ETH-USDT-SWAP]
+"""OKX 무기한 스왑(BTC-USDT-SWAP 등)과 Bybit 무기한(QQQUSDT, SOXXUSDT 등, 이름에 "-"가 없는 것)의 봉을 과거까지 받아 data/ 에 CSV 로 저장한다. (백테스트·소거 실험용 데이터)
+사용: python3 scripts/fetch_candles.py [봉=15m] [일수=182] [종목,종목...=BTC-USDT-SWAP,ETH-USDT-SWAP]   예) ... 15m 182 QQQUSDT,SOXXUSDT
 이미 받은 파일이 있으면 이어서 합친다. 마감된 봉만 저장한다. 시세는 공개 API라 키가 필요 없다."""
 import csv, json, os, sys, time, urllib.parse, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASE = os.environ.get('OKX_BASE', 'https://www.okx.com')
+BYBIT = os.environ.get('BYBIT_BASE', 'https://api.bybit.com')
+BY_IV = {'5m': '5', '15m': '15', '1H': '60', '4H': '240'}
 BAR_MS = {'5m': 300000, '15m': 900000, '1H': 3600000, '4H': 14400000}
 
 
@@ -33,7 +35,65 @@ def load(path):
     return rows
 
 
+def fetch_bybit(inst, bar, days):
+    """Bybit v5 kline(선물 linear). 최신이 앞, 한 번에 최대 1000봉. 마감 안 된 마지막 봉은 버린다."""
+    path = os.path.join(ROOT, 'data', '%s_%s.csv' % (inst, bar))
+    rows = load(path)
+    now_ms = int(time.time() * 1000)
+    start_ms = now_ms - days * 86400000
+    step = BAR_MS[bar]
+    new, end = 0, None
+    while True:
+        p = {'category': 'linear', 'symbol': inst, 'interval': BY_IV[bar], 'limit': 1000}
+        if end is not None:
+            p['end'] = end
+        url = BYBIT + '/v5/market/kline?' + urllib.parse.urlencode(p)
+        data, err = None, ''
+        for k in range(5):
+            try:
+                r = urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0'}), timeout=20)
+                j = json.loads(r.read().decode('utf8'))
+                if j.get('retCode') == 0:
+                    data = j['result']['list']
+                    break
+                err = str(j.get('retMsg'))
+            except Exception as e:
+                err = type(e).__name__
+            time.sleep(1.5 * (k + 1))
+        if data is None:
+            raise RuntimeError('Bybit 받기 실패: %s %s' % (inst, err))
+        if not data:
+            break
+        for r in data:
+            t = int(r[0])
+            if t + step > now_ms:      # 아직 마감 안 된 봉
+                continue
+            if t not in rows and t >= start_ms:
+                new += 1
+            rows[t] = [r[0], r[1], r[2], r[3], r[4], r[5]]
+        oldest = int(data[-1][0])
+        if oldest <= start_ms or (end is not None and oldest - 1 >= end):
+            break
+        end = oldest - 1
+        time.sleep(0.2)
+    save(path, rows, start_ms, inst, bar, new)
+
+
+def save(path, rows, start_ms, inst, bar, new):
+    out = [rows[t] for t in sorted(rows) if t >= start_ms]
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'w', newline='') as f:
+        w = csv.writer(f)
+        w.writerow(['t', 'o', 'h', 'l', 'c', 'v'])
+        w.writerows(out)
+    gaps = sum(1 for a, b in zip(out, out[1:]) if int(b[0]) - int(a[0]) != BAR_MS.get(bar, 0)) if bar in BAR_MS else 0
+    print('%s %s: %d봉 저장 (새로 %d봉, 빈 구간 %d곳) %s ~ %s' % (inst, bar, len(out), new, gaps,
+          time.strftime('%Y-%m-%d', time.gmtime(int(out[0][0]) / 1000)) if out else '-', time.strftime('%Y-%m-%d', time.gmtime(int(out[-1][0]) / 1000)) if out else '-'))
+
+
 def fetch(inst, bar, days):
+    if '-' not in inst:
+        return fetch_bybit(inst, bar, days)
     path = os.path.join(ROOT, 'data', '%s_%s.csv' % (inst, bar))
     rows = load(path)
     start_ms = int(time.time() * 1000) - days * 86400000
@@ -59,15 +119,7 @@ def fetch(inst, bar, days):
         after = oldest
         time.sleep(0.15)    # 공개 API 요청 제한(2초에 20번)보다 느리게
         data = get('/api/v5/market/history-candles', {'instId': inst, 'bar': bar, 'after': after, 'limit': 300})
-    out = [rows[t] for t in sorted(rows) if t >= start_ms]
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, 'w', newline='') as f:
-        w = csv.writer(f)
-        w.writerow(['t', 'o', 'h', 'l', 'c', 'v'])
-        w.writerows(out)
-    gaps = sum(1 for a, b in zip(out, out[1:]) if int(b[0]) - int(a[0]) != BAR_MS.get(bar, 0)) if bar in BAR_MS else 0
-    print('%s %s: %d봉 저장 (새로 %d봉, 빈 구간 %d곳) %s ~ %s' % (inst, bar, len(out), new, gaps,
-          time.strftime('%Y-%m-%d', time.gmtime(int(out[0][0]) / 1000)) if out else '-', time.strftime('%Y-%m-%d', time.gmtime(int(out[-1][0]) / 1000)) if out else '-'))
+    save(path, rows, start_ms, inst, bar, new)
 
 
 def main():
