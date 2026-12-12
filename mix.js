@@ -546,6 +546,21 @@
     }
     return null;
   };
+  // 임펄스의 추세선: 2-4파 꼭짓점을 이은 선(상승이면 아래 지지선, 하락이면 위 저항선)과 1-3파 꼭짓점을 이은 선. 시점 i까지 이어 그린다
+  // 2-4선을 종가로 깨면 5파 종료 후보, 3파 이후 1-3선이 보조 채널
+  B.impulseLines = function (d, im, i) {
+    var out = [], P, s;
+    if (!im) return out;
+    P = im.pts; s = im.up ? 1 : -1;
+    function mk(a, b, kind) {
+      var sl = (b.p - a.p) / (b.i - a.i), brk = null, x, ln;
+      for (x = b.i + 1; x <= i; x++) { ln = a.p + sl * (x - a.i); if (kind === '24' ? (s * (d.c[x] - ln) < 0) : false) { brk = x; break; } }
+      return { kind: kind, i1: a.i, p1: a.p, i2: b.i, p2: b.p, slope: sl, broken: brk, now: a.p + sl * (i - a.i) };
+    }
+    if (P.length >= 4) out.push(mk(P[1], P[3], '13'));
+    if (P.length >= 5) out.push(mk(P[2], P[4], '24'));
+    return out;
+  };
   B.impulseText = function (im) {
     if (!im) return '엘리엇: 규칙을 통과하는 최근 임펄스 없음';
     var w = im.waves; return '엘리엇: ' + (im.up ? '상승' : '하락') + ' 임펄스 ' + w + '파까지' + (w === 5 ? ' (완성)' : w === 4 ? ' (5파 진행 대기)' : ' (4파 진행 대기)') + (im.prov ? ' · 마지막 점은 잠정' : '') + (im.late ? ' · 이후 반대 스윙 진행' : '');
