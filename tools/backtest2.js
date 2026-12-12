@@ -10,6 +10,8 @@ var R2 = {
   levels: ['20선', '50선', 'VWMA100'], entryLevels: ['20선', '50선', 'VWMA100'], pvh: 3, pvmax: 72,
   touch: 0.15, from: 6, stopPad: 0.3, tgtH: 48, maxH: 120, minRR: 1.2,
   grade: true, resetAfterLoss: true, regimeExit: true,
+  volMin: 0, volH: 3, volBase: 72, volSide: 0,   // 거래량 확인: 최근 volH시간 최대 거래량 ÷ 그 앞 volBase시간 평균 ≥ volMin 이어야 진입. volSide: 1=롱만, -1=숏만, 0=둘 다
+  bounce: [], bounceVol: 2, bounceExit: ['downOne'],   // 반등 롱: 이 장세들에서 직전 저점에 닿고 거래량이 bounceVol배↑일 때만 롱. 장세 반대 청산은 bounceExit 장세에서만
   conf: 1,             // 장세가 반대로 나온 봉이 연속 conf개면 청산
   be: 0, trail: null,  // be: 최대이익이 이 % 넘으면 손절을 본전으로 / trail: [시작%, 돌려줄 비율]
   keepWin: 0,          // 최대이익이 이 % 넘은 거래는 장세 반대로 자르지 않음(손절·목표·추적으로만)
@@ -56,31 +58,41 @@ function run2(d, inst, R) {
         if (trig !== null) { var m = Math.min(pos.b * R.adds[pos.n - 1], R.cap - pos.m); if (m > 0) { fill(trig, m); pos.n++; pos.lastP = trig; setStop(i); if (pos.side < 0 ? d.h[i] >= pos.stop : d.l[i] <= pos.stop) { close(i, pos.stop, '손절'); continue; } } else pos.n = R.adds.length + 1; }
       }
       if (pos.side > 0 ? d.h[i] >= pos.tgt : d.l[i] <= pos.tgt) { close(i, pos.tgt, '목표'); continue; }
-      pos.opp = R.allow[lab] !== undefined && R.allow[lab] === -pos.side ? pos.opp + 1 : 0;
+      pos.opp = (pos.bounce ? R.bounceExit.indexOf(lab) >= 0 : (R.allow[lab] !== undefined && R.allow[lab] === -pos.side)) ? pos.opp + 1 : 0;
       if (R.regimeExit && pos.opp >= R.conf && !(R.keepWin && pos.mfe >= R.keepWin)) { close(i, d.c[i], '장세반대'); continue; }
       if ((i - pos.i0) / bph >= R.maxH) { close(i, d.c[i], '시간'); continue; }
       continue;
     }
-    if (i < restUntil || R.allow[lab] === undefined) continue;
-    var side = R.allow[lab], k = Math.round(R.from * bph), best = null;
-    R.entryLevels.forEach(function (nm) {
-      if ((nm === '직전고점' && R.allow[lab] > 0) || (nm === '직전저점' && R.allow[lab] < 0)) return;
-      var a = lvl(nm), L = a && a[i]; if (L == null) return;
-      var lo = Infinity, hi = -Infinity, j; for (j = i - k; j < i; j++) { lo = Math.min(lo, d.l[j]); hi = Math.max(hi, d.h[j]); }
-      var near = Math.abs(d.c[i] - L) / L <= R.touch * v;
-      if (side < 0 && d.h[i] >= L * (1 - R.touch * v) && hi < L * (1 + R.touch * v) && near) best = best || { lv: nm, L: L };
-      if (side > 0 && d.l[i] <= L * (1 + R.touch * v) && lo > L * (1 - R.touch * v) && near) best = best || { lv: nm, L: L };
-    });
-    if (!best) continue;
-    var e = d.o[i + 1], kk = Math.round(R.tgtH * bph), ex = side < 0 ? Infinity : -Infinity, j2; for (j2 = i - kk; j2 <= i; j2++) ex = side < 0 ? Math.min(ex, d.l[j2]) : Math.max(ex, d.h[j2]);
-    var tgt = Math.abs(ex - e) / e >= 0.8 * v ? ex : e * (1 + side * 2 * v), st0 = nextStop(i, side, e), cap0 = e * (1 - side * R.stopM / lev), stop0 = st0 === null ? cap0 : (side < 0 ? Math.min(cap0, st0) : Math.max(cap0, st0)), rr = Math.abs(tgt - e) / Math.abs(stop0 - e);
-    if (rr < R.minRR) continue;
-    var g = 0; if (R.grade) {       // 자리 등급: 다른 이평선이 0.3×변동폭 안에서 겹침 / 손익비 3 이상 / 장세 확신 50% 이상
-      var conf = false; R.levels.forEach(function (nm) { var a = lvl(nm); if (nm !== best.lv && a && a[i] != null && Math.abs(a[i] - best.L) / best.L <= 0.3 * v) conf = true; });
-      g = (conf ? 1 : 0) + (rr >= 3 ? 1 : 0) + (res.W[lab][i] >= 0.5 ? 1 : 0);
+    if (i < restUntil) continue;
+    for (var md = 0; md < 2 && !pos; md++) {     // md 0: 추세 방향 진입, md 1: 반등 롱(직전 저점 + 거래량)
+      var bnc = md === 1;
+      if (bnc ? R.bounce.indexOf(lab) < 0 : R.allow[lab] === undefined) continue;
+      var side = bnc ? 1 : R.allow[lab], k = Math.round(R.from * bph), best = null;
+      (bnc ? ['직전저점'] : R.entryLevels).forEach(function (nm) {
+        if (!bnc && ((nm === '직전고점' && R.allow[lab] > 0) || (nm === '직전저점' && R.allow[lab] < 0))) return;
+        var a = lvl(nm), L = a && a[i]; if (L == null) return;
+        var lo = Infinity, hi = -Infinity, j; for (j = i - k; j < i; j++) { lo = Math.min(lo, d.l[j]); hi = Math.max(hi, d.h[j]); }
+        var near = Math.abs(d.c[i] - L) / L <= R.touch * v;
+        if (side < 0 && d.h[i] >= L * (1 - R.touch * v) && hi < L * (1 + R.touch * v) && near) best = best || { lv: nm, L: L };
+        if (side > 0 && d.l[i] <= L * (1 + R.touch * v) && lo > L * (1 - R.touch * v) && near) best = best || { lv: nm, L: L };
+      });
+      if (!best) continue;
+      if (bnc ? true : (R.volMin && (!R.volSide || R.volSide === side))) {
+        var VM = bnc ? R.bounceVol : R.volMin;     // 거래량이 확 나온 뒤에만 진입
+        var kv = Math.max(1, Math.round(R.volH * bph)), kb = Math.round(R.volBase * bph), mx = 0, sm = 0, z;
+        for (z = i - kv + 1; z <= i; z++) mx = Math.max(mx, d.v[z]); for (z = i - kv - kb + 1; z <= i - kv; z++) sm += d.v[z];
+        if (!(sm > 0) || mx / (sm / kb) < VM) continue;
+      }
+      var e = d.o[i + 1], kk = Math.round(R.tgtH * bph), ex = side < 0 ? Infinity : -Infinity, j2; for (j2 = i - kk; j2 <= i; j2++) ex = side < 0 ? Math.min(ex, d.l[j2]) : Math.max(ex, d.h[j2]);
+      var tgt = Math.abs(ex - e) / e >= 0.8 * v ? ex : e * (1 + side * 2 * v), st0 = nextStop(i, side, e), cap0 = e * (1 - side * R.stopM / lev), stop0 = st0 === null ? cap0 : (side < 0 ? Math.min(cap0, st0) : Math.max(cap0, st0)), rr = Math.abs(tgt - e) / Math.abs(stop0 - e);
+      if (rr < R.minRR) continue;
+      var g = 0; if (R.grade) {       // 자리 등급: 다른 이평선이 0.3×변동폭 안에서 겹침 / 손익비 3 이상 / 장세 확신 50% 이상
+        var conf = false; R.levels.forEach(function (nm) { var a = lvl(nm); if (nm !== best.lv && a && a[i] != null && Math.abs(a[i] - best.L) / best.L <= 0.3 * v) conf = true; });
+        g = (conf ? 1 : 0) + (rr >= 3 ? 1 : 0) + (res.W[lab][i] >= 0.5 ? 1 : 0);
+      }
+      var b = lastLoss && R.resetAfterLoss ? R.base : (g >= 3 ? R.base * 4 : g >= 2 ? R.base * 2 : R.base);
+      pos = { side: side, avg: e, not: 0, m: 0, n: 1, b: b, lastP: e, cost: 0, tgt: tgt, i0: i + 1, mfe: 0, opp: 0, bounce: bnc }; fill(e, b); setStop(i);
     }
-    var b = lastLoss && R.resetAfterLoss ? R.base : (g >= 3 ? R.base * 4 : g >= 2 ? R.base * 2 : R.base);
-    pos = { side: side, avg: e, not: 0, m: 0, n: 1, b: b, lastP: e, cost: 0, tgt: tgt, i0: i + 1, mfe: 0, opp: 0 }; fill(e, b); setStop(i);
   }
   var n = trades.length, w = trades.filter(function (t) { return t.g > 0; }).length, ad = trades.filter(function (t) { return t.nAdd > 0; }).length;
   return { n: n, win: n ? w / n : 0, pnl: pnl, dd: dd, adds: ad, avgM: n ? trades.reduce(function (a, t) { return a + t.m; }, 0) / n : 0, trades: trades };
