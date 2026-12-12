@@ -42,8 +42,13 @@
       NUM('h1', '1티어:', '시간 이상'), NUM('h2', '2티어:', '시간 이상'), NUM('h3', '3티어:', '시간 이상 (그 미만은 영향 없음)'), NUM('tol', '이탈 확정:', '봉 넘게 반대편에서 마감 (그 이하의 찌름은 무시)'),
       NUM('s1', '1티어 세기', '%', 10), NUM('s2', '2티어 세기', '%', 10), NUM('s3', '3티어 세기', '%', 10),
       { k: 'dist', t: 'bool', pre: '200선과 가격의 거리(%)도 반영 — 기간 영향과 곱해져요' }, NUM('dmin', '거리가', '% 이하면 영향 없음', 0.5), NUM('dmax', '거리가', '% 이상이면 최대 세기 (사이는 비례)', 0.5),
+      { k: 'rec', t: 'bool', pre: '회복 신호 사용: 1티어 이상 머문 뒤 가격이 엘리게이터 2번째 선(이빨)을 되찾아 유지하면 원웨이를 낮춰요' }, NUM('rh', '이빨선 반대편에서 연속 마감', '시간 이상이면 같은 방향 원웨이를', 0.5), NUM('ra', '', '% 낮추기', 5), NUM('rr', '그 뒤 1시간 유지할 때마다 같은 방향(패닉·원웨이·일반장) 비율을', '%씩 더 낮추기 (곱해져요)', 5),
       { k: '_h', t: 'h', pre: '200선 아래일 때 각 장세 점수에 더할 % (기간·거리 모두 이 값을 씀) (마이너스는 줄이기)' }].concat(DUR_KEYS.map(function (x) { return NUM('b_' + x[0], x[1], '%', 5); })) };
-  var DURMETA = { name: '200선 이탈 기간', color: '#b0b6c8' };
+  CARDS.vwb = { desc: '거래량 가중 밴드 중앙선의 색(민트=상승, 보라=하락)과, 가격이 그 선에서 얼마나 떨어져 있는지(%)를 7개 장세 점수에 반영해요. 입력한 %는 "보라(하락)·가격이 선 아래"일 때이고, 민트·선 위는 좌우 대칭이에요.',
+    f: [NUM('len', '추세 길이', '봉'), NUM('smooth', '평활', '봉'), NUM('mult', '폭', '', 0.1), NUM('ss', '색 영향 세기', '% (0이면 색은 무시)', 10),
+      { k: 'dist', t: 'bool', pre: '가격과 중앙선의 거리(%)도 반영 — 색 영향과 곱해져요' }, NUM('dmin', '거리가', '% 이하면 영향 없음', 0.25), NUM('dmax', '거리가', '% 이상이면 최대 세기', 0.25),
+      { k: '_h', t: 'h', pre: '보라일 때·선 아래일 때 각 장세 점수에 더할 % (마이너스는 줄이기)' }].concat(DUR_KEYS.map(function (x) { return NUM('b_' + x[0], x[1], '%', 5); })) };
+  var DURMETA = { name: '200선 이탈 기간', color: '#b0b6c8' }, EXTRA = ['dur', 'vwb'], META = { dur: DURMETA, vwb: { name: '거래량 가중 밴드 중앙선', color: '#5cf0d7' } };
   function load() { try { return B.merge(JSON.parse(localStorage.getItem(KEY))); } catch (e) { return B.merge(null); } }
   function save() { clearTimeout(saveT); saveT = setTimeout(function () { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch (e) {} }, 200); }
   function ce(tag, cls, html) { var e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
@@ -72,9 +77,9 @@
     var bo = ce('button', '', '모두 펼치기'), bc = ce('button', '', '모두 접기'), br = ce('button', '', '기본값으로');
     top.appendChild(bo); top.appendChild(bc); top.appendChild(br); host.appendChild(top);
     var wrap = ce('div', 'cds'); host.appendChild(wrap);
-    B.KEYS.concat(['dur']).forEach(function (k) {
+    B.KEYS.concat(EXTRA).forEach(function (k) {
       if (k === 'dur') wrap.appendChild(ce('div', 'cds-h', '↓ 위 7개 장세에 영향을 주는 칸')).style.margin = '10px 0 4px';
-      var L = k === 'dur' ? DURMETA : B.LABELS[k], P = cfg[k], c = ce('div', 'cd'), h = ce('div', 'cd-h'), b = ce('div', 'cd-b'), e = els[k] = {};
+      var L = META[k] || B.LABELS[k], P = cfg[k], c = ce('div', 'cd'), h = ce('div', 'cd-h'), b = ce('div', 'cd-b'), e = els[k] = {};
       h.innerHTML = '<span class="ar"></span><span class="dot" style="background:' + L.color + '"></span><b>' + L.name + '</b><span class="pct">-</span><span class="bar"><i style="background:' + L.color + '"></i></span>';
       var sw = ce('label', 'sw'), cb = ce('input'); cb.type = 'checkbox'; cb.checked = P.on; sw.appendChild(cb); sw.appendChild(document.createTextNode('사용')); h.appendChild(sw);
       b.appendChild(ce('div', 'desc', CARDS[k].desc));
@@ -99,8 +104,8 @@
     i3.addEventListener('change', function () { var v = parseFloat(i3.value); if (v === v) { cfg.common.wh = v; fire(); } });
     i4.addEventListener('change', function () { var v = parseFloat(i4.value); if (v === v) { cfg.common.wr = v; fire(); } });
     cm.appendChild(s1); cm.appendChild(s2); cm.appendChild(s3); host.appendChild(cm);
-    bo.addEventListener('click', function () { B.KEYS.concat(['dur']).forEach(function (k) { cfg[k].open = true; els[k].view(); els[k].fill(); }); save(); });
-    bc.addEventListener('click', function () { B.KEYS.concat(['dur']).forEach(function (k) { cfg[k].open = false; els[k].view(); }); save(); });
+    bo.addEventListener('click', function () { B.KEYS.concat(EXTRA).forEach(function (k) { cfg[k].open = true; els[k].view(); els[k].fill(); }); save(); });
+    bc.addEventListener('click', function () { B.KEYS.concat(EXTRA).forEach(function (k) { cfg[k].open = false; els[k].view(); }); save(); });
     br.addEventListener('click', function () { if (confirm('7칸의 기준을 모두 기본값으로 되돌릴까요?')) { cfg = B.merge(null); build(host); fire(); } });
   }
   function init(host, cb) {
@@ -110,7 +115,7 @@
   // 마지막 봉 기준 비율·현재 값 갱신 (입력칸은 다시 만들지 않아 입력 중에도 안전)
   function update(res, idx) {
     var i = idx == null ? res.labels.length - 1 : idx, ex = B.explain(res, i); last = res; lastEx = ex;
-    updateDur(res, i);
+    updateDur(res, i); updateVwb(res, i);
     B.KEYS.forEach(function (k) {
       var e = els[k], on = res.cfg[k].on, w = res.W[k][i];
       e.pct.textContent = on ? Math.round(w * 100) + '%' : '꺼짐'; e.bar.style.width = on ? Math.round(w * 100) + '%' : '0';
@@ -122,6 +127,11 @@
     var e = els.dur, D = B.durAt(res, i); if (!e || !D) return;
     e.pct.textContent = !D.on ? '꺼짐' : D.side ? (D.side > 0 ? '위 ' : '아래 ') + (D.tier ? D.tier + '티어' : '영향없음') + (D.dstr > 0 ? ' · 거리 ' + (D.dist > 0 ? '+' : '') + (Math.round(D.dist * 10) / 10) + '%' : '') : '-';
     e.pct.style.minWidth = '76px'; e.bar.parentNode.style.width = '44px'; e.bar.style.width = D.on ? Math.round(Math.max(D.str, D.dstr) * 100) + '%' : '0'; e.view(); e.fill();
+  }
+  function updateVwb(res, i) {
+    var e = els.vwb, V = B.vwbAt(res, i); if (!e) return;
+    e.pct.textContent = !V.on ? '꺼짐' : (V.st > 0 ? '민트' : V.st < 0 ? '보라' : '미정') + (V.dstr > 0 ? ' · 거리 ' + (V.dist > 0 ? '+' : '') + (Math.round(V.dist * 10) / 10) + '%' : '');
+    e.pct.style.minWidth = '76px'; e.bar.parentNode.style.width = '44px'; e.bar.style.width = V.on ? Math.round(Math.max(V.st ? res.cfg.vwb.ss / 100 : 0, V.dstr) * 100) + '%' : '0'; e.view(); e.fill();
   }
   function pie(cv, res, idx) {
     var ctx = cv.getContext('2d'), s = cv.width, r = s / 2 - 2, a = -Math.PI / 2, i = idx == null ? res.labels.length - 1 : idx;
