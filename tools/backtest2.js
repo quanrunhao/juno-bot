@@ -22,6 +22,8 @@ var R2 = {
   deriv: null,         // 파생 데이터 필터(data/derivs 필요): {shortOiUp, shortPriceDown, shortFundNotLow, longTopNotHigh, longFundNotHigh} 해당 조건일 때만 그 방향 진입
   dsize: null,         // 파생 데이터로 크기 조절(3분위 낮음/중간/높음 배수): {shortOi:[..], shortFund:[..], longTop:[..]}
   oiExit: null,        // 미결제약정 급감 청산(data/derivs 필요): {h:몇 시간 동안, drop:몇 % 이상 줄면, win:true(이익 중일 때만), rest:청산 뒤 쉬는 시간, side:-1(숏만)|1(롱만)|0(둘 다)}
+  restStop: 0,         // 손절로 끝났을 때만 이 시간 동안 새 진입 안 함
+  restLoss: 0,         // 손실로 끝난 모든 청산(손절·장세반대 손실) 뒤 쉼
   restAny: 0,          // (대조용) 어떤 청산이든 청산 뒤 이 시간 동안 새 진입 안 함
   conf: 1,             // 장세가 반대로 나온 봉이 연속 conf개면 청산
   be: 0, trail: null,  // be: 최대이익이 이 % 넘으면 손절을 본전으로 / trail: [시작%, 돌려줄 비율]
@@ -56,6 +58,8 @@ function run2(d, inst, R) {
   function fill(px, m) { var not = m * lev; pos.cost += not * R.fee / 2; var tot = pos.not + not; pos.avg = (pos.avg * pos.not + px * not) / tot; pos.not = tot; pos.m += m; }
   function close(i, px, why) {
     var g = pos.side * (px / pos.avg - 1) * pos.not - pos.cost - pos.not * R.fee / 2; pnl += g; trades.push({ mfe: pos.mfe, g: g, m: pos.m, nAdd: pos.n - 1, why: why, side: pos.side, i0: pos.i0, i1: i, base: pos.b });
+    if (R.restStop && why === '손절') restUntil = Math.max(restUntil, i + R.restStop * bph);
+    if (R.restLoss && g < 0) restUntil = Math.max(restUntil, i + R.restLoss * bph);
     if (R.restAny) restUntil = Math.max(restUntil, i + R.restAny * bph);
     lastLoss = g < 0; if (g < 0) { loss++; if (loss >= 2) { restUntil = i + 24 * bph; loss = 0; } } else loss = 0; pos = null; if (pnl > peak) peak = pnl; dd = Math.max(dd, peak - pnl);
   }
