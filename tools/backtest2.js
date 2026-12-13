@@ -21,6 +21,8 @@ var R2 = {
   rangeBB: null,       // 횡보장 볼린저 반전: {tgt:'mid'|'opp', pad:0.3, minRR:1, reject:false}
   deriv: null,         // 파생 데이터 필터(data/derivs 필요): {shortOiUp, shortPriceDown, shortFundNotLow, longTopNotHigh, longFundNotHigh} 해당 조건일 때만 그 방향 진입
   dsize: null,         // 파생 데이터로 크기 조절(3분위 낮음/중간/높음 배수): {shortOi:[..], shortFund:[..], longTop:[..]}
+  oiExit: null,        // 미결제약정 급감 청산(data/derivs 필요): {h:몇 시간 동안, drop:몇 % 이상 줄면, win:true(이익 중일 때만), rest:청산 뒤 쉬는 시간, side:-1(숏만)|1(롱만)|0(둘 다)}
+  restAny: 0,          // (대조용) 어떤 청산이든 청산 뒤 이 시간 동안 새 진입 안 함
   conf: 1,             // 장세가 반대로 나온 봉이 연속 conf개면 청산
   be: 0, trail: null,  // be: 최대이익이 이 % 넘으면 손절을 본전으로 / trail: [시작%, 돌려줄 비율]
   keepWin: 0,          // 최대이익이 이 % 넘은 거래는 장세 반대로 자르지 않음(손절·목표·추적으로만)
@@ -41,6 +43,7 @@ function run2(d, inst, R) {
   var RS = R.rsi ? B.rsi(d.c, R.rsi.p || 14) : null;
   var DF = R.deriv ? DV.features(inst, d) : null;
   var DS = R.dsize ? (DF || DV.features(inst, d)) : null;
+  var OX = R.oiExit ? DV.features(inst, d) : null;
   var HB = R.hull ? IND.hullBand(d, R.hull) : null;
   var KN = R.knn ? IND.knn(d, R.knn) : null;
   (function () {   // 볼린저 밴드: 중심선 = SMA(bbLen)(=20선과 같음), 상·하단 = 중심선 ± bbK×표준편차
@@ -53,6 +56,7 @@ function run2(d, inst, R) {
   function fill(px, m) { var not = m * lev; pos.cost += not * R.fee / 2; var tot = pos.not + not; pos.avg = (pos.avg * pos.not + px * not) / tot; pos.not = tot; pos.m += m; }
   function close(i, px, why) {
     var g = pos.side * (px / pos.avg - 1) * pos.not - pos.cost - pos.not * R.fee / 2; pnl += g; trades.push({ mfe: pos.mfe, g: g, m: pos.m, nAdd: pos.n - 1, why: why, side: pos.side, i0: pos.i0, i1: i, base: pos.b });
+    if (R.restAny) restUntil = Math.max(restUntil, i + R.restAny * bph);
     lastLoss = g < 0; if (g < 0) { loss++; if (loss >= 2) { restUntil = i + 24 * bph; loss = 0; } } else loss = 0; pos = null; if (pnl > peak) peak = pnl; dd = Math.max(dd, peak - pnl);
   }
   function nextStop(i, side, from) {   // 다음 믿을 만한 선(from 너머 가장 가까운 이평선) 너머 stopPad×변동폭, 없으면 null
@@ -71,6 +75,10 @@ function run2(d, inst, R) {
       if (R.be && pos.mfe >= R.be) pos.stop = pos.side > 0 ? Math.max(pos.stop, pos.avg * 1.0008) : Math.min(pos.stop, pos.avg * 0.9992);   // 본전 이동
       if (R.trail && pos.mfe >= R.trail[0]) { var tp = pos.avg * (1 + pos.side * pos.mfe * (1 - R.trail[1]) / 100 / lev); pos.stop = pos.side > 0 ? Math.max(pos.stop, tp) : Math.min(pos.stop, tp); }   // 최대 이익의 일부만 돌려주는 추적 손절
       if (pos.side > 0 ? d.l[i] <= pos.stop : d.h[i] >= pos.stop) { close(i, pos.stop, '손절'); continue; }
+      if (OX && (R.oiExit.side === undefined || R.oiExit.side === 0 || R.oiExit.side === pos.side)) {
+        var hb = Math.max(1, Math.round(R.oiExit.h * bph)), o0 = OX.oi[i - hb], o1 = OX.oi[i];
+        if (o0 && o1 && (o1 / o0 - 1) * 100 <= -R.oiExit.drop && (!R.oiExit.win || pos.side * (d.c[i] / pos.avg - 1) > 0)) { close(i, d.c[i], 'OI급감'); if (R.oiExit.rest) restUntil = Math.max(restUntil, i + R.oiExit.rest * bph); continue; }
+      }
       if (R.rsiExit && RX[i] != null && pos.side * (d.c[i] / pos.avg - 1) > (R.rsiExit.win ? 0 : -1) && (pos.side < 0 ? RX[i] <= R.rsiExit.short : RX[i] >= R.rsiExit.long)) { var pos0side = pos.side; close(i, d.c[i], 'RSI'); if (R.rsiExit.rest) restUntil = Math.max(restUntil, i + R.rsiExit.rest * bph); if (R.rsiExit.recover) blk = { side: pos0side, until: i + (R.rsiExit.maxH || 9999) * bph }; continue; }
       if (pos.n <= R.adds.length && !(R.rsiAdd && RA[i] != null && (pos.side < 0 ? RA[i] < R.rsiAdd.short : RA[i] > R.rsiAdd.long))) {                         // 추가 매수: 숏=위의 다음 이평선, 롱=아래의 다음 이평선 또는 패닉셀
         var trig = null;

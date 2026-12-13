@@ -15,6 +15,6 @@ function features(inst, d) {
   }
   [oi, lsr, top, tk].forEach(function (a) { var last = null; for (var k = 0; k < N; k++) { if (a[k] == null) a[k] = last; else last = a[k]; } });
   var oiChg = oi.map(function (x, k) { return k >= h24 && x != null && oi[k - h24] ? (x / oi[k - h24] - 1) * 100 : null; }), pr24 = d.c.map(function (x, k) { return k >= h24 ? (x / d.c[k - h24] - 1) * 100 : null; });
-  return { fund: fund, oiChg: oiChg, pr24: pr24, lsr: lsr, top: top, tk: tk, q: { fund: terc(fund), oiChg: terc(oiChg), lsr: terc(lsr), top: terc(top), tk: terc(tk) } };
+  return { oi: oi, h24: h24, bph: bph, fund: fund, oiChg: oiChg, pr24: pr24, lsr: lsr, top: top, tk: tk, q: { fund: terc(fund), oiChg: terc(oiChg), lsr: terc(lsr), top: terc(top), tk: terc(tk) } };
 }
 module.exports = { features: features };
