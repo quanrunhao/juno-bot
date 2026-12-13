@@ -60,7 +60,7 @@ function run2(d, inst, R) {
   var FL = R.funding ? DV.fundingList(inst) : null;
   function fundCost(i0, i1) { var c = 0, t0 = d.t[i0], t1 = d.t[i1]; for (var q = 0; q < FL.length; q++) if (FL[q][0] > t0 && FL[q][0] <= t1) c += FL[q][1]; return c * pos.side * pos.not; }   // 롱은 +펀딩비를 내고 숏은 받는다
   function close(i, px, why) {
-    var g = pos.side * (px / pos.avg - 1) * pos.not - pos.cost - pos.not * R.fee / 2 - (FL ? fundCost(pos.i0, i) : 0); pnl += g; trades.push({ mfe: pos.mfe, g: g, m: pos.m, nAdd: pos.n - 1, why: why, side: pos.side, i0: pos.i0, i1: i, base: pos.b });
+    var g = pos.side * (px / pos.avg - 1) * pos.not - pos.cost - pos.not * R.fee / 2 - (FL ? fundCost(pos.i0, i) : 0); pnl += g; trades.push({ e0: pos.e0, s0: pos.s0, stop: pos.stop, tgt: pos.tgt, px: px, t0: d.t[pos.i0], t1: d.t[i], lev: lev, mfe: pos.mfe, g: g, m: pos.m, nAdd: pos.n - 1, why: why, side: pos.side, i0: pos.i0, i1: i, base: pos.b });
     if (R.restStop && why === '손절') restUntil = Math.max(restUntil, i + R.restStop * bph);
     if (R.restLoss && g < 0) restUntil = Math.max(restUntil, i + R.restLoss * bph);
     if (R.restAny) restUntil = Math.max(restUntil, i + R.restAny * bph);
@@ -156,7 +156,7 @@ function run2(d, inst, R) {
       if (side < 0) { mul *= f3(DS.oiChg[i], ds.qOi || DS.q.oiChg, ds.shortOi); mul *= f3(DS.fund[i], DS.q.fund, ds.shortFund); } else { mul *= f3(DS.top[i], DS.q.top, ds.longTop); mul *= f3(DS.fund[i], DS.q.fund, ds.longFund); }
       b = b * mul;
     }
-    pos = { side: side, avg: e, not: 0, m: 0, n: 1, b: b, lastP: e, cost: 0, tgt: tgt, i0: i + 1, mfe: 0, opp: 0, bounce: bnc }; fill(e, b); setStop(i);
+    pos = { side: side, avg: e, not: 0, m: 0, n: 1, b: b, lastP: e, cost: 0, tgt: tgt, i0: i + 1, mfe: 0, opp: 0, bounce: bnc }; fill(e, b); setStop(i); pos.e0 = e; pos.s0 = pos.stop;
     }
   }
   var n = trades.length, w = trades.filter(function (t) { return t.g > 0; }).length, ad = trades.filter(function (t) { return t.nAdd > 0; }).length;

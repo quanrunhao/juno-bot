@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Juno Bot · 최근 1개월 거래 기록 (백테스트)</title>
+<style>
+  /* iOS 12 Safari 기준: ES5, flex gap 없음 */
+  html,body { margin:0; background:#0f141c; color:#e8eaf0; font:15px/1.5 -apple-system,sans-serif; -webkit-text-size-adjust:100%; }
+  .wrap { padding:12px 0 30px; max-width:820px; margin:0 auto; }
+  h1 { font-size:16px; margin:0 14px 6px; } h1 i { color:#5b9dff; font-style:normal; }
+  .note { margin:0 14px 10px; color:#8a90a0; font-size:13px; }
+  .sum { margin:0 14px 10px; padding:10px 14px; border-radius:10px; background:#171b24; }
+  .sum b { font-size:18px; } .up { color:#3fbf7f; } .dn { color:#ff6b6b; }
+  .tabs { margin:0 14px 10px; } .tabs button { background:#171b24; color:#e8eaf0; border:1px solid #262b38; border-radius:6px; padding:6px 10px; font-size:14px; margin-right:6px; }
+  .tabs button.on { border-color:#5b9dff; color:#5b9dff; }
+  .t { margin:0 14px 8px; padding:10px 12px; border-radius:10px; background:#171b24; border-left:5px solid #8a90a0; font-size:14px; }
+  .t.w { border-left-color:#3fbf7f; } .t.l { border-left-color:#ff6b6b; }
+  .t .h { font-size:15px; } .t .h span { float:right; font-weight:bold; }
+  .t table { border-collapse:collapse; margin-top:4px; width:100%; } .t td { padding:1px 0; color:#8a90a0; } .t td + td { color:#e8eaf0; text-align:right; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Juno <i>Bot</i> · 최근 1개월 거래 기록</h1>
+  <div class="note" id="rule"></div>
+  <div class="note">※ 과거 데이터로 규칙을 돌려 본 <b>백테스트</b>예요. 실제 주문이 아니고, 수수료(왕복 0.07%)와 펀딩비는 반영했지만 슬리피지는 빠졌어요. 규칙을 고른 기간과 겹쳐서 실제보다 좋게 나왔을 수 있어요.</div>
+  <div class="tabs" id="tabs"></div>
+  <div class="sum" id="sum"></div>
+  <div id="list"></div>
+</div>
+<script src="trades_data.js"></script>
+<script>
+(function () {
+  var T = window.JUNO_TRADES, cur = 'ALL', names = { 'BTC-USDT-SWAP': 'BTC', 'ETH-USDT-SWAP': 'ETH' };
+  function p2(n) { return n < 10 ? '0' + n : '' + n; }
+  function ts(t) { var d = new Date((t + 9 * 3600) * 1000); return p2(d.getUTCMonth() + 1) + '/' + p2(d.getUTCDate()) + ' ' + p2(d.getUTCHours()) + ':' + p2(d.getUTCMinutes()); }   // 한국 시간
+  function px(x) { return x >= 1000 ? x.toLocaleString('en-US', { maximumFractionDigits: 0 }) : x.toFixed(2); }
+  function sg(n) { return (n >= 0 ? '+' : '') + n.toFixed(1); }
+  function pc(a, b) { return ((a / b - 1) * 100).toFixed(2) + '%'; }
+  function hours(a, b) { var h = (b - a) / 3600; return h >= 48 ? (h / 24).toFixed(1) + '일' : Math.round(h) + '시간'; }
+  document.getElementById('rule').innerHTML = '규칙: ' + T.rule + ' · 시간은 한국 시간';
+  function rows() {
+    var out = [], k;
+    for (k in T.syms) { if (cur !== 'ALL' && cur !== k) continue; T.syms[k].trades.forEach(function (t) { out.push({ k: k, lev: T.syms[k].lev, t: t }); }); }
+    out.sort(function (a, b) { return b.t.t0 - a.t.t0; });
+    return out;
+  }
+  function draw() {
+    var r = rows(), tot = 0, w = 0, i, h = '', R, rr, o;
+    for (i = 0; i < r.length; i++) { tot += r[i].t.g; if (r[i].t.g > 0) w++; }
+    document.getElementById('sum').innerHTML = r.length + '번 · 이긴 거래 ' + w + '번 · 합계 <b class="' + (tot >= 0 ? 'up' : 'dn') + '">' + sg(tot) + '달러</b>';
+    for (i = 0; i < r.length; i++) {
+      o = r[i]; R = o.t; rr = Math.abs(R.tg - R.e) / Math.abs(R.s - R.e);
+      h += '<div class="t ' + (R.g > 0 ? 'w' : 'l') + '"><div class="h">' + names[o.k] + ' 숏 · ' + ts(R.t0) + ' <span class="' + (R.g > 0 ? 'up' : 'dn') + '">' + sg(R.g) + '달러</span></div><table>' +
+        '<tr><td>진입</td><td>' + px(R.e) + '</td></tr>' +
+        '<tr><td>처음 손절 자리</td><td>' + px(R.s) + ' (' + pc(R.s, R.e) + ')</td></tr>' +
+        '<tr><td>익절 자리</td><td>' + px(R.tg) + ' (' + pc(R.tg, R.e) + ')</td></tr>' +
+        '<tr><td>계획한 손익비</td><td>1 : ' + rr.toFixed(1) + '</td></tr>' +
+        '<tr><td>청산</td><td>' + ts(R.t1) + ' · ' + px(R.x) + ' · ' + R.why + ' (' + hours(R.t0, R.t1) + ' 보유)</td></tr>' +
+        '<tr><td>증거금 · 레버리지</td><td>' + R.m + '달러 · ' + o.lev + '배' + (R.add ? ' · 추가매수 있음' : '') + '</td></tr></table></div>';
+    }
+    document.getElementById('list').innerHTML = h || '<div class="note">기록이 없어요</div>';
+  }
+  var tb = document.getElementById('tabs'), ks = ['ALL'], k, i;
+  for (k in T.syms) ks.push(k);
+  for (i = 0; i < ks.length; i++) (function (key) {
+    var b = document.createElement('button'); b.innerHTML = key === 'ALL' ? '전체' : names[key]; b.className = key === cur ? 'on' : '';
+    b.onclick = function () { cur = key; var bs = tb.getElementsByTagName('button'), j; for (j = 0; j < bs.length; j++) bs[j].className = ''; b.className = 'on'; draw(); };
+    tb.appendChild(b);
+  })(ks[i]);
+  draw();
+})();
+</script>
+</body>
+</html>

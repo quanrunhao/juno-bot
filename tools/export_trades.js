@@ -1,0 +1,13 @@
+// 선택한 규칙(1시간봉·숏만·OI 증가 때 크기 키움·펀딩 반영)으로 최근 N일 거래를 뽑아 trades_data.js 로 저장 → trades.html 에서 표시
+var fs = require('fs'), bt = require('./backtest.js'), run = require('./backtest2.js'), pb = require('./pullback_stats.js');
+var DAYS = +(process.env.DAYS || 30), BAR = +(process.env.MIN || 60), out = { rule: BAR + '분봉 · 숏만 · OI 증가 시 크기 1.5배(감소 0.5배) · 펀딩비 반영', days: DAYS, syms: {} }, endT = 0;
+['BTC-USDT-SWAP', 'ETH-USDT-SWAP'].forEach(function (s) {
+  var d = pb.resample(bt.load(s, '15m'), BAR), R = Object.assign({}, run.R2, { funding: true, allow: { down: -1, downOne: -1 }, dsize: { qOi: [0, 0], shortOi: [0.5, 0.5, 1.5] } });
+  var r = run.run2(d, s, R), t1 = d.t[d.t.length - 1], from = t1 - DAYS * 86400; endT = Math.max(endT, t1);
+  out.syms[s] = { lev: R.lev[s] || 2, trades: r.trades.filter(function (t) { return t.t0 >= from; }).map(function (t) {
+    return { t0: t.t0, t1: t.t1, e: +t.e0.toFixed(2), s: +t.s0.toFixed(2), tg: +t.tgt.toFixed(2), x: +t.px.toFixed(2), m: +t.m.toFixed(1), g: +t.g.toFixed(2), why: t.why, add: t.nAdd };
+  }) };
+});
+out.endT = endT;
+fs.writeFileSync(__dirname + '/../trades_data.js', 'window.JUNO_TRADES = ' + JSON.stringify(out) + ';\n');
+Object.keys(out.syms).forEach(function (k) { var a = out.syms[k].trades; console.log(k, a.length + '회', '합계', a.reduce(function (x, t) { return x + t.g; }, 0).toFixed(1)); });
