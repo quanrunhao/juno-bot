@@ -27,6 +27,15 @@ function stockVol(d) {   // 변동폭 %: 앞선 20거래일 하루 고저폭(고
   return out;
 }
 function lines(d) { return { s20: T.sma(d.c, 20), s50: T.sma(d.c, 50), s200: T.sma(d.c, 200), vw: T.vwma(d.c, d.v, 100) }; }
+function watchEntry(d, Ls, volArr) {   // 다음(진행 중) 봉에서 감시할 자리: 마지막 마감 봉의 선 기준 가장 점수 높은 겹침 + 최근 k봉 고저 (워커가 현재가만 보고 닿았는지 판단)
+  var N = d.t.length, i = N - 1, v = volArr[i] / 100, WTt = T.WT, DF = T.DEF, ls = [], tr, a, b, grp, best = null, j;
+  if (!(v > 0)) return null;
+  [['1', Ls.s200[i]], ['2', Ls.vw[i]], ['3', Ls.s50[i]], ['4', Ls.s20[i]]].forEach(function (x) { if (x[1] != null) ls.push({ tr: +x[0], x: x[1] }); }); ls.sort(function (p, q) { return p.x - q.x; });
+  for (a = 0; a < ls.length; a++) { grp = [ls[a]]; for (b = a + 1; b < ls.length && ls[b].x <= ls[a].x * (1 + DF.cl); b++) grp.push(ls[b]); if (grp.length < 2) continue; var sc = grp.reduce(function (s0, g) { return s0 + WTt[g.tr]; }, 0); if (!best || sc > best.sc) best = { g: grp, sc: sc }; }
+  if (!best) return null;
+  var kb = Math.max(2, Math.round(DF.k * 3600 / (d.t[1] - d.t[0]))), hiP = -Infinity, loP = Infinity; for (j = N - kb; j < N; j++) { hiP = Math.max(hiP, d.h[j]); loP = Math.min(loP, d.l[j]); }
+  return { v: v, zlo: best.g[0].x, zhi: best.g[best.g.length - 1].x, tiers: best.g.map(function (g) { return g.tr; }).join(''), sc: best.sc, hiP: hiP, loP: loP, tc: DF.tc, ap: DF.ap, pad: DF.pad };
+}
 function r2(x) { return x == null ? null : Math.round(x * 100) / 100; }
 function pr(x) { return x == null ? null : (x >= 1000 ? Math.round(x * 10) / 10 : Math.round(x * 1000) / 1000); }
 function build(sym, mk, d, Ls, e, lab) {   // 신호(e)로 후보 한 개 만들기
@@ -74,7 +83,7 @@ async function main() {
   var feeds = [], errs = [];
   for (var q = 0; q < U.crypto.length; q++) { try { feeds.push({ sym: U.crypto[q].slice(0, U.crypto[q].indexOf('-')), mk: 'crypto', d: await okxBars(U.crypto[q], 1700) }); } catch (e) { errs.push(e.message); } }
   var SC = rj(CACHE, null); if (SC && SC.bars) Object.keys(SC.bars).forEach(function (s) { if (U.stocks.indexOf(s) >= 0) { var sd = stockSeries(SC.bars[s]); if (SC.live && SC.live[s]) sd.live = SC.live[s]; feeds.push({ sym: s, mk: 'stock', d: sd }); } }); else console.log('주식 봉 없음(장이 닫혀 있거나 받기 실패) — 주식은 건너뜀');
-  var fresh = [], lastT = {}, touching = [];
+  var fresh = [], lastT = {}, touching = [], watch = {};
   feeds.forEach(function (F) {
     var d = F.d, N = d.t.length; if (N < 260) { console.log(F.sym, '봉이 부족해서 건너뜀', N); return; }
     var Ls = lines(d), volArr, labArr;
@@ -83,6 +92,7 @@ async function main() {
     T.run(d, F.sym, { dir: 'free', volArr: volArr, labArr: labArr, scanLast: true, onSignal: function (e) { if (e.i >= from) sigs.push(e); } });
     sigs.forEach(function (e) { var dup = HI.some(function (h) { return h.sym === F.sym && h.side === e.side && Math.abs(h.t - d.t[e.i]) < COOL_BARS * 1800; }) || sigs.some(function (o) { return o !== e && o.side === e.side && o.i < e.i && e.i - o.i < COOL_BARS; }); if (dup) return; fresh.push(build(F.sym, F.mk, d, Ls, e, labArr[e.i])); });
     ST.done[F.sym] = d.t[N - 1]; lastT[F.sym] = d;
+    if (F.mk === 'crypto') watch[F.sym] = watchEntry(d, Ls, volArr);
     var lv = d.live; if (lv && lv[0] === d.t[N - 1] + 1800 && now >= lv[0] && now < lv[0] + 1800 + 120) {   // 진행 중인 봉(마감 전)에 지금 닿아 있나
       var dp = { t: d.t.concat([lv[0]]), o: d.o.concat([lv[1]]), h: d.h.concat([lv[2]]), l: d.l.concat([lv[3]]), c: d.c.concat([lv[4]]), v: d.v.concat([lv[5]]) }, Lp = lines(dp);
       T.run(dp, F.sym, { dir: 'free', volArr: volArr.concat([volArr[N - 1]]), labArr: labArr.concat([labArr[N - 1]]), scanLast: true, onSignal: function (e) { if (e.i === N) touching.push(Object.assign(build(F.sym, F.mk, dp, Lp, e, labArr[N - 1]), { pre: true })); } });
@@ -97,12 +107,14 @@ async function main() {
   if (changed) { fs.mkdirSync(SD, { recursive: true }); fs.writeFileSync(SD + '/candidates.json', JSON.stringify({ updated: now, items: items })); fs.writeFileSync(SD + '/history.json', JSON.stringify(HI)); }
   if (!same(ST, rj(SD + '/state.json', null))) fs.writeFileSync(SD + '/state.json', JSON.stringify(ST));
   console.log('확인한 종목', feeds.length, '· 새 후보', fresh.length, '· 현재 표시 후보', items.length, errs.length ? '· 오류 ' + errs.join(' / ') : '');
+  var W0 = rj(SD + '/watch.json', null), asOf = Math.max.apply(null, feeds.filter(function (F) { return F.mk === 'crypto'; }).map(function (F) { return F.d.t[F.d.t.length - 1]; }).concat([0]));
+  if (asOf && (!W0 || W0.asOf !== asOf)) { fs.mkdirSync(SD, { recursive: true }); fs.writeFileSync(SD + '/watch.json', JSON.stringify({ asOf: asOf, at: now, bar: 1800, syms: watch })); }
   var tids = touching.map(function (c) { return c.id; }).sort(), old = rj(SD + '/touching.json', { items: [] }), oids = (old.items || []).map(function (c) { return c.id; }).sort();
   touching.forEach(function (c) { delete c.bars; delete c.ln; });
   if (!same(tids, oids)) { fs.mkdirSync(SD, { recursive: true }); fs.writeFileSync(SD + '/touching.json', JSON.stringify({ updated: now, items: touching })); }
   var PRE = rj(SD + '/pre_sent.json', {}), preChanged = false;
   Object.keys(PRE).forEach(function (k) { if (PRE[k] < now - 86400) { delete PRE[k]; preChanged = true; } });
-  for (var m = 0; m < touching.length; m++) { var tc = touching[m]; if (PRE[tc.id]) continue; PRE[tc.id] = now; preChanged = true; await tg('👀 닿는 중 (아직 봉 마감 전, 확정 아님)\n' + msg(tc).replace(/^🔔 자리 후보 · /, '')); }
+  for (var m = 0; m < touching.length; m++) { var tc = touching[m]; if (PRE[tc.id]) continue; if (process.env.NO_PRE_TG === '1') { PRE[tc.id] = now; preChanged = true; continue; } PRE[tc.id] = now; preChanged = true; await tg('👀 닿는 중 (아직 봉 마감 전, 확정 아님)\n' + msg(tc).replace(/^🔔 자리 후보 · /, '')); }
   if (preChanged) fs.writeFileSync(SD + '/pre_sent.json', JSON.stringify(PRE));
   for (var n = 0; n < fresh.length; n++) await tg(msg(fresh[n]));
   if (errs.length && !feeds.length) process.exit(1);
