@@ -12,7 +12,7 @@ def market_open(now):
     return t.weekday() < 5 and (13 <= t.hour < 21 or (t.hour == 21 and t.minute <= 30))
 
 
-def frame_rows(df, now):
+def frame_rows(df, now, live=None):
     """DataFrame(시간 인덱스, Open/High/Low/Close/Volume) → 마감된 봉만 [[초,o,h,l,c,v]...]"""
     rows = []
     for ts, r in df.iterrows():
@@ -23,7 +23,9 @@ def frame_rows(df, now):
         if o != o or c != c or h != h or l != l:
             continue
         t = int(ts.timestamp())
-        if t + 1800 > now:      # 아직 진행 중인 봉
+        if t + 1800 > now:      # 아직 진행 중인 봉 (live 가 주어지면 따로 담는다)
+            if live is not None and t <= now:
+                live.append([t, round(o, 4), round(h, 4), round(l, 4), round(c, 4), round(v)])
             continue
         rows.append([t, round(o, 4), round(h, 4), round(l, 4), round(c, 4), round(v)])
     rows.sort()
@@ -40,6 +42,7 @@ def main():
     syms = json.load(open(os.path.join(ROOT, 'data', 'setups', 'universe.json')))['stocks']
     import yfinance as yf
     data = {}
+    live = {}
     try:
         df = yf.download(tickers=' '.join(syms), interval='30m', period='60d', group_by='ticker', auto_adjust=False, progress=False, threads=True)
     except Exception as e:
@@ -48,12 +51,15 @@ def main():
     for s in syms:
         try:
             sub = df[s].dropna(how='all') if len(syms) > 1 else df.dropna(how='all')
-            rows = frame_rows(sub, now)
+            lv = []
+            rows = frame_rows(sub, now, lv)
             if rows:
                 data[s] = rows
+                if lv:
+                    live[s] = lv[-1]
         except Exception as e:
             print('건너뜀', s, type(e).__name__)
-    json.dump({'at': now, 'bars': data}, open(OUT, 'w'))
+    json.dump({'at': now, 'bars': data, 'live': live}, open(OUT, 'w'))
     print('받은 종목', len(data), '/', len(syms))
     if not data:
         sys.exit(1)

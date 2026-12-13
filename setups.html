@@ -25,6 +25,7 @@
   .box { margin:0 14px 12px; padding:10px 12px; border-radius:10px; background:#171b24; font-size:14px; }
   .box input { width:100%; box-sizing:border-box; padding:8px; border-radius:6px; border:1px solid #262b38; background:#0f141c; color:#e8eaf0; font-size:14px; margin:6px 0; }
   .box button { background:#262b38; color:#e8eaf0; border:0; border-radius:6px; padding:8px 12px; font-size:14px; margin-right:6px; }
+  .pre { margin:0 14px 10px; padding:10px 12px; border-radius:10px; background:#2a2314; border-left:5px solid #d8b43c; font-size:14px; } .pre div { margin:2px 0; }
   .hist { font-size:13px; margin:0 14px; } .hist div { padding:4px 0; border-bottom:1px solid #1d2330; } .sm { color:#8a90a0; }
 </style>
 </head>
@@ -33,6 +34,7 @@
   <h1>Juno <i>Bot</i> · 자리 후보 (반자동)</h1>
   <div class="note">30분봉이 마감될 때마다 코인·미국 주식에서 <b>이평선 2개 이상이 0.5% 안에 겹친 자리</b>에 닿았는지 봐서 후보를 올려요. <b>진입할지는 직접 정해 주세요</b> (주문은 안 나가요). 제안 손절·목표는 참고용이고, 포지션 크기는 아직 비워 뒀어요.</div>
   <div class="note" id="upd"></div>
+  <div id="pre"></div>
   <div class="tabs" id="tabs"></div>
   <div id="list"><div class="note">불러오는 중…</div></div>
   <div class="note" style="margin-top:14px"><b>지나간 후보와 가상 결과</b> (제안 손절·목표대로 다음 봉 시가에 들어갔다면, 위험 1 = 1R)</div>
@@ -48,7 +50,7 @@
 <script>
 (function () {
   var REPO = 'quanrunhao/juno-bot', DEC = 'data/setups/decisions.json', KD = 'junobot.setups.dec.v1', KT = 'junobot.gh';
-  var dec = {}, remoteDec = {}, items = [], hist = [], tab = 'all', dirty = false;
+  var pre = [], dec = {}, remoteDec = {}, items = [], hist = [], tab = 'all', dirty = false;
   try { dec = JSON.parse(localStorage.getItem(KD) || '{}'); } catch (e) { dec = {}; }
   function $(id) { return document.getElementById(id); }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
@@ -96,7 +98,14 @@
     s += '<input data-m="' + esc(c.id) + '" placeholder="이유·메모 (선택, 예: 200선이 멀어서 패스)" maxlength="120" value="' + esc(d.m || '') + '"></div>';
     return s;
   }
+  function renderPre() {
+    var now = Math.floor(new Date().getTime() / 1000), ids = {}, i, s = '', c, p, k;
+    for (i = 0; i < items.length; i++) ids[items[i].id] = 1;
+    for (i = 0; i < pre.length; i++) { c = pre[i]; if (ids[c.id] || now > c.tc + 300) continue; p = c.plan; s += '<div><b>' + esc(c.sym) + '</b> ' + (c.side < 0 ? '숏' : '롱') + ' · 티어 ' + esc(c.tiers.split('').join('·')) + ' · 지금 ' + fmt(p.e) + ' · 제안 손절 ' + fmt(p.stop) + (p.t1 != null ? ' · 목표1 ' + fmt(p.t1) : '') + ' <span class="sm">(마감 ' + kst(c.tc) + ')</span></div>'; }
+    $('pre').innerHTML = s ? '<div class="pre"><b>👀 닿는 중</b> <span class="sm">봉이 마감되기 전이라 아직 확정이 아니에요. 마감 때 닿은 채로 끝나야 후보가 돼요. (5분마다 확인)</span>' + s + '</div>' : '';
+  }
   function render() {
+    renderPre();
     var vis = items.filter(function (c) { return tab === 'all' || c.mk === tab; }), s = '', i;
     var tb = [['all', '전체'], ['crypto', '코인'], ['stock', '주식']]; s = ''; for (i = 0; i < tb.length; i++) s += '<button data-t="' + tb[i][0] + '" class="' + (tab === tb[i][0] ? 'on' : '') + '">' + tb[i][1] + '</button>'; $('tabs').innerHTML = s;
     s = ''; for (i = 0; i < vis.length; i++) s += card(vis[i], i < 6); $('list').innerHTML = s || '<div class="note">지금 후보가 없어요. 30분마다 확인해요 (최근 3일 후보를 보여요).</div>';
@@ -130,6 +139,7 @@
   $('sync').onclick = function () { push(); };
   getJ('data/setups/candidates.json', function (j) {
     items = (j && j.items) || []; $('upd').innerHTML = j ? '마지막 확인: ' + kst(j.updated) + ' (후보가 바뀔 때만 갱신돼요)' : '후보 자료가 아직 없어요. Actions의 "자리 후보 감시"를 한 번 실행해 주세요.';
+    getJ('data/setups/touching.json', function (t) { pre = (t && t.items) || []; renderPre(); });
     getJ('data/setups/history.json', function (h) { hist = h || []; getJ('data/setups/decisions.json', function (r) { remoteDec = r || {}; dec = merge(remoteDec, dec); saveLocal(); render(); }); });
   });
 })();

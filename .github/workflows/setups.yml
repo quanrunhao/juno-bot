@@ -3,7 +3,7 @@ name: 자리 후보 감시
 # 텔레그램 알림은 저장소 Secrets 에 TG_TOKEN, TG_CHAT 이 있을 때만 간다(없으면 조용히 건너뜀).
 on:
   schedule:
-    - cron: '2,32 * * * *'
+    - cron: '*/5 * * * *'
   workflow_dispatch:
     inputs:
       tg_test:
@@ -53,7 +53,7 @@ jobs:
         run: |
           git config user.name "juno-bot"
           git config user.email "juno-bot@users.noreply.github.com"
-          git add data/setups/candidates.json data/setups/history.json data/setups/state.json
+          git add data/setups/candidates.json data/setups/history.json data/setups/state.json data/setups/touching.json data/setups/pre_sent.json
           git diff --cached --quiet && echo "바뀐 게 없어요" && exit 0
           git commit -m "자리 후보 갱신"
           for i in 1 2 3 4 5; do git pull --rebase -q origin main && git push && break; sleep 5; done
