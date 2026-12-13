@@ -1,5 +1,5 @@
 name: USDT 도미넌스 재료 받기
-# CoinGecko 에서 상위 코인 시가총액(일 365일·시간 90일)을 받아 data/dominance/ 에 저장한다. Actions 탭에서 "Run workflow".
+# DefiLlama 에서 USDT·USDC 발행량 전체 기록, CoinGecko 에서 상위 코인 시가총액(일 365일·시간 90일)을 받아 data/dominance/ 에 저장한다. Actions 탭에서 "Run workflow".
 on:
   workflow_dispatch:
 permissions:
@@ -15,7 +15,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: 받기
-        run: python3 scripts/fetch_dominance.py
+        run: |
+          python3 scripts/fetch_usdt_supply.py
+          python3 scripts/fetch_dominance.py
       - name: 저장
         if: always()
         run: |
