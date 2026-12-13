@@ -32,6 +32,7 @@ var R2 = {
   half: null,          // 목표에서 일부 익절: {frac:0.5, ma:'20선'} 나머지는 본절 손절 + 해당 이평선 반대로 종가 돌파 시 청산(ma 없으면 본절만)
   onlySide: 0,         // -1이면 숏만 진입, 1이면 롱만 진입. allow는 그대로 두면 반대 장세 청산이 살아 있음
   sess: null,          // [시작시, 끝시] UTC. 예 [13,20] = 미국 정규장(평일)에만 진입
+  slipAll: 0, slipStop: 0,   // 슬리피지(명목 대비 편도): slipAll=모든 체결(진입·청산) 불리하게, slipStop=손절 청산만 추가
   dry: null,           // {side:-1, h:6, base:48, max:1, mul?}: 그 방향 진입 때 최근 h시간 거래량/앞 base시간 평균이 max 넘으면 진입 금지(mul이 있으면 크기 mul배)
   restAny: 0,          // (대조용) 어떤 청산이든 청산 뒤 이 시간 동안 새 진입 안 함
   conf: 1,             // 장세가 반대로 나온 봉이 연속 conf개면 청산
@@ -68,7 +69,7 @@ function run2(d, inst, R) {
   var FL = R.funding ? DV.fundingList(inst) : null;
   function fundCost(i0, i1) { var c = 0, t0 = d.t[i0], t1 = d.t[i1]; for (var q = 0; q < FL.length; q++) if (FL[q][0] > t0 && FL[q][0] <= t1) c += FL[q][1]; return c * pos.side * pos.not; }   // 롱은 +펀딩비를 내고 숏은 받는다
   function close(i, px, why) {
-    var g = pos.side * (px / pos.avg - 1) * pos.not - pos.cost - pos.not * R.fee / 2 - (FL ? fundCost(pos.i0, i) : 0); pnl += g; trades.push({ lv: pos.lv, lab: pos.lab, rr: pos.rr, gr: pos.gr, e0: pos.e0, s0: pos.s0, stop: pos.stop, tgt: pos.tgt, px: px, t0: d.t[pos.i0], t1: d.t[i], lev: lev, mfe: pos.mfe, g: g, m: pos.m, nAdd: pos.n - 1, why: why, side: pos.side, i0: pos.i0, i1: i, base: pos.b });
+    var g = pos.side * (px / pos.avg - 1) * pos.not - pos.cost - pos.not * R.fee / 2 - (FL ? fundCost(pos.i0, i) : 0) - pos.not * ((R.slipAll || 0) * 2 + (why === '손절' ? (R.slipStop || 0) : 0)); pnl += g; trades.push({ lv: pos.lv, lab: pos.lab, rr: pos.rr, gr: pos.gr, e0: pos.e0, s0: pos.s0, stop: pos.stop, tgt: pos.tgt, px: px, t0: d.t[pos.i0], t1: d.t[i], lev: lev, mfe: pos.mfe, g: g, m: pos.m, nAdd: pos.n - 1, why: why, side: pos.side, i0: pos.i0, i1: i, base: pos.b });
     if (R.restStop && why === '손절') restUntil = Math.max(restUntil, i + R.restStop * bph);
     if (R.restLoss && g < 0) restUntil = Math.max(restUntil, i + R.restLoss * bph);
     if (R.restAny) restUntil = Math.max(restUntil, i + R.restAny * bph);
