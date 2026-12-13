@@ -25,7 +25,7 @@ async function tg(env, text) {
   if (ci < 5) return '토큰에 "숫자:영문자열" 모양의 앞부분(콜론 앞 숫자)이 없어요 ' + shape;
   var r = await fetch('https://api.telegram.org/bot' + tok + '/sendMessage', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chat_id: chat, text: text, disable_web_page_preview: true }) }), j = {};
   try { j = await r.json(); } catch (e) {}
-  return j.ok ? true : '텔레그램이 거절했어요: ' + (j.description || r.status) + (/Unauthorized|Not Found/i.test(j.description || '') ? ' → 토큰이 틀렸어요 ' + shape : /chat not found/i.test(j.description || '') ? ' → TG_CHAT 숫자가 틀렸거나 봇에게 먼저 말을 안 걸었어요' : '');
+  return j.ok ? true : '텔레그램이 거절했어요: ' + (j.description || r.status) + (/chat not found/i.test(j.description || '') ? ' → 토큰은 맞아요. TG_CHAT 숫자가 틀렸거나, 그 사람이 봇 대화방에서 시작(START)을 안 눌렀어요' : /Unauthorized|Not Found/i.test(j.description || '') ? ' → 토큰이 틀렸어요 ' + shape : '');
 }
 async function run(env, dry) {
   var out = { at: new Date().toISOString(), items: [] };
