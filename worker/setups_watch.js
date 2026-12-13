@@ -20,9 +20,12 @@ function fmt(x) { return x >= 1000 ? Math.round(x * 10) / 10 : Math.round(x * 10
 async function tg(env, text) {
   if (!env.TG_TOKEN) return '변수 TG_TOKEN 을 못 읽었어요 (이름 철자·배포 여부 확인)';
   if (!env.TG_CHAT) return '변수 TG_CHAT 을 못 읽었어요 (이름 철자·배포 여부 확인)';
-  var r = await fetch('https://api.telegram.org/bot' + env.TG_TOKEN + '/sendMessage', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chat_id: env.TG_CHAT, text: text, disable_web_page_preview: true }) }), j = {};
+  var tok = String(env.TG_TOKEN).replace(/[\s"'<>]/g, '').replace(/^bot/i, ''), chat = String(env.TG_CHAT).replace(/[\s"'<>]/g, '');   // 붙여넣기 때 따라온 공백·따옴표·앞의 'bot' 제거
+  var ci = tok.indexOf(':'), shape = '(토큰 모양: 전체 ' + tok.length + '자, 콜론 위치 ' + ci + ', 보통 전체 45자 안팎·콜론 위치 8~10)';
+  if (ci < 5) return '토큰에 "숫자:영문자열" 모양의 앞부분(콜론 앞 숫자)이 없어요 ' + shape;
+  var r = await fetch('https://api.telegram.org/bot' + tok + '/sendMessage', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chat_id: chat, text: text, disable_web_page_preview: true }) }), j = {};
   try { j = await r.json(); } catch (e) {}
-  return j.ok ? true : '텔레그램이 거절했어요: ' + (j.description || r.status) + (/Unauthorized|Not Found/i.test(j.description || '') ? ' → 토큰이 틀렸거나 앞부분(숫자:)이 빠졌어요' : /chat not found/i.test(j.description || '') ? ' → TG_CHAT 숫자가 틀렸거나 봇에게 먼저 말을 안 걸었어요' : '');
+  return j.ok ? true : '텔레그램이 거절했어요: ' + (j.description || r.status) + (/Unauthorized|Not Found/i.test(j.description || '') ? ' → 토큰이 틀렸어요 ' + shape : /chat not found/i.test(j.description || '') ? ' → TG_CHAT 숫자가 틀렸거나 봇에게 먼저 말을 안 걸었어요' : '');
 }
 async function run(env, dry) {
   var out = { at: new Date().toISOString(), items: [] };
