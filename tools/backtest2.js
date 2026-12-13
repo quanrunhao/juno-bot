@@ -20,6 +20,7 @@ var R2 = {
   bbLen: 20, bbK: 2, bbTarget: false,   // 볼린저: 진입 후보 이름 'BB상단'(숏용)·'BB하단'(롱용), bbTarget=true면 반대쪽 밴드가 목표
   rangeBB: null,       // 횡보장 볼린저 반전: {tgt:'mid'|'opp', pad:0.3, minRR:1, reject:false}
   deriv: null,         // 파생 데이터 필터(data/derivs 필요): {shortOiUp, shortPriceDown, shortFundNotLow, longTopNotHigh, longFundNotHigh} 해당 조건일 때만 그 방향 진입
+  dsize: null,         // 파생 데이터로 크기 조절(3분위 낮음/중간/높음 배수): {shortOi:[..], shortFund:[..], longTop:[..]}
   conf: 1,             // 장세가 반대로 나온 봉이 연속 conf개면 청산
   be: 0, trail: null,  // be: 최대이익이 이 % 넘으면 손절을 본전으로 / trail: [시작%, 돌려줄 비율]
   keepWin: 0,          // 최대이익이 이 % 넘은 거래는 장세 반대로 자르지 않음(손절·목표·추적으로만)
@@ -39,6 +40,7 @@ function run2(d, inst, R) {
   var RX = R.rsiExit ? B.rsi(d.c, R.rsiExit.p || 14) : null, RA = R.rsiAdd ? B.rsi(d.c, R.rsiAdd.p || 14) : null;
   var RS = R.rsi ? B.rsi(d.c, R.rsi.p || 14) : null;
   var DF = R.deriv ? DV.features(inst, d) : null;
+  var DS = R.dsize ? (DF || DV.features(inst, d)) : null;
   var HB = R.hull ? IND.hullBand(d, R.hull) : null;
   var KN = R.knn ? IND.knn(d, R.knn) : null;
   (function () {   // 볼린저 밴드: 중심선 = SMA(bbLen)(=20선과 같음), 상·하단 = 중심선 ± bbK×표준편차
@@ -134,7 +136,12 @@ function run2(d, inst, R) {
         g = (conf ? 1 : 0) + (rr >= 3 ? 1 : 0) + (res.W[lab][i] >= 0.5 ? 1 : 0);
       }
       var b = lastLoss && R.resetAfterLoss ? R.base : (g >= 3 ? R.base * 4 : g >= 2 ? R.base * 2 : R.base);
-      pos = { side: side, avg: e, not: 0, m: 0, n: 1, b: b, lastP: e, cost: 0, tgt: tgt, i0: i + 1, mfe: 0, opp: 0, bounce: bnc }; fill(e, b); setStop(i);
+      if (DS) {       // 크기 조절
+      var f3 = function (x, q, arr) { return x == null || !arr ? 1 : x < q[0] ? arr[0] : x < q[1] ? arr[1] : arr[2]; }, ds = R.dsize, mul = 1;
+      if (side < 0) { mul *= f3(DS.oiChg[i], ds.qOi || DS.q.oiChg, ds.shortOi); mul *= f3(DS.fund[i], DS.q.fund, ds.shortFund); } else { mul *= f3(DS.top[i], DS.q.top, ds.longTop); mul *= f3(DS.fund[i], DS.q.fund, ds.longFund); }
+      b = b * mul;
+    }
+    pos = { side: side, avg: e, not: 0, m: 0, n: 1, b: b, lastP: e, cost: 0, tgt: tgt, i0: i + 1, mfe: 0, opp: 0, bounce: bnc }; fill(e, b); setStop(i);
     }
   }
   var n = trades.length, w = trades.filter(function (t) { return t.g > 0; }).length, ad = trades.filter(function (t) { return t.nAdd > 0; }).length;
