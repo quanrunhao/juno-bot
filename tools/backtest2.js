@@ -27,6 +27,8 @@ var R2 = {
   funding: false,      // true면 보유 중 지나간 펀딩비 정산을 손익에 반영(data/derivs 필요, 2026-11-30까지만 있음)
   tgtCap: 0,           // 목표 거리 상한(진입가 대비 비율, 예 0.06)
   volClamp: 0,         // 목표 계산용 변동폭을 30일 중앙값의 몇 배로 자름(예 1.5)
+  stopLevels: null,    // 손절 기준선으로 쓸 선 목록(기본은 levels). 예 ['20선','50선','VWMA100','200선']
+  stopPct: 0,          // 손절 거리 상한(진입가 대비 비율, 예 0.02) — 증거금 −10%와 비교해 더 가까운 쪽
   restAny: 0,          // (대조용) 어떤 청산이든 청산 뒤 이 시간 동안 새 진입 안 함
   conf: 1,             // 장세가 반대로 나온 봉이 연속 conf개면 청산
   be: 0, trail: null,  // be: 최대이익이 이 % 넘으면 손절을 본전으로 / trail: [시작%, 돌려줄 비율]
@@ -70,11 +72,11 @@ function run2(d, inst, R) {
   }
   function nextStop(i, side, from) {   // 다음 믿을 만한 선(from 너머 가장 가까운 이평선) 너머 stopPad×변동폭, 없으면 null
     var v = res.base.vol[i] / 100, best = null;
-    R.levels.forEach(function (nm) { var a = lvl(nm); if (!a || a[i] == null) return; var L = a[i]; if (side < 0 ? L > from : L < from) if (best === null || (side < 0 ? L < best : L > best)) best = L; });
+    (R.stopLevels || R.levels).forEach(function (nm) { var a = lvl(nm); if (!a || a[i] == null) return; var L = a[i]; if (side < 0 ? L > from : L < from) if (best === null || (side < 0 ? L < best : L > best)) best = L; });
     return best === null ? null : best * (1 + (side < 0 ? 1 : -1) * R.stopPad * v);
   }
   function setStop(i) {
-    var cap = pos.avg * (1 - pos.side * R.stopM / lev), ref = nextStop(i, pos.side, pos.lastP);
+    var cap = pos.avg * (1 - pos.side * Math.min(R.stopM / lev, R.stopPct || 9)), ref = nextStop(i, pos.side, pos.lastP);
     pos.stop = ref === null ? cap : (pos.side < 0 ? Math.min(cap, ref) : Math.max(cap, ref));
   }
   for (var i = Math.round(200 * bph) + 10; i < N - 1; i++) {
@@ -149,7 +151,7 @@ function run2(d, inst, R) {
     var vt = v; if (R.volClamp) { var sm2 = [], z2, st2 = Math.max(1, Math.round(bph * 6)); for (z2 = i; z2 > Math.max(0, i - Math.round(30 * 24 * bph)); z2 -= st2) sm2.push(res.base.vol[z2] / 100); sm2.sort(function (x, y) { return x - y; }); vt = Math.min(v, R.volClamp * sm2[Math.floor(sm2.length / 2)]); }   // 변동폭이 평소(30일 중앙값)의 몇 배 넘게 부풀면 거기서 자름
     var tgt = Math.abs(ex - e) / e >= 0.8 * vt ? ex : e * (1 + side * 2 * vt);
     if (R.tgtCap && Math.abs(tgt - e) / e > R.tgtCap) tgt = e * (1 + side * R.tgtCap);   // 목표 거리 상한
-    var st0 = nextStop(i, side, e), cap0 = e * (1 - side * R.stopM / lev), stop0 = st0 === null ? cap0 : (side < 0 ? Math.min(cap0, st0) : Math.max(cap0, st0)), rr = Math.abs(tgt - e) / Math.abs(stop0 - e);
+    var st0 = nextStop(i, side, e), cap0 = e * (1 - side * Math.min(R.stopM / lev, R.stopPct || 9)), stop0 = st0 === null ? cap0 : (side < 0 ? Math.min(cap0, st0) : Math.max(cap0, st0)), rr = Math.abs(tgt - e) / Math.abs(stop0 - e);
       if (rr < R.minRR) continue;
       var g = 0; if (R.grade) {       // 자리 등급: 다른 이평선이 0.3×변동폭 안에서 겹침 / 손익비 3 이상 / 장세 확신 50% 이상
         var conf = false; R.levels.forEach(function (nm) { var a = lvl(nm); if (nm !== best.lv && a && a[i] != null && Math.abs(a[i] - best.L) / best.L <= 0.3 * v) conf = true; });
