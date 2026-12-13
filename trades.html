@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>Juno Bot · 최근 1개월 거래 기록 (백테스트)</title>
+<title>Juno Bot · 최근 3개월 거래 기록 (백테스트)</title>
 <style>
   /* iOS 12 Safari 기준: ES5, flex gap 없음 */
   html,body { margin:0; background:#0f141c; color:#e8eaf0; font:15px/1.5 -apple-system,sans-serif; -webkit-text-size-adjust:100%; }
@@ -22,7 +22,7 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>Juno <i>Bot</i> · 최근 1개월 거래 기록</h1>
+  <h1>Juno <i>Bot</i> · 최근 3개월 거래 기록</h1>
   <div class="note" id="rule"></div>
   <div class="note">※ 과거 데이터로 규칙을 돌려 본 <b>백테스트</b>예요. 실제 주문이 아니고, 수수료(왕복 0.07%)와 펀딩비는 반영했지만 슬리피지는 빠졌어요. 규칙을 고른 기간과 겹쳐서 실제보다 좋게 나왔을 수 있어요.</div>
   <div class="tabs" id="tabs"></div>
@@ -32,7 +32,7 @@
 <script src="trades_data.js"></script>
 <script>
 (function () {
-  var T = window.JUNO_TRADES, cur = 'ALL', names = { 'BTC-USDT-SWAP': 'BTC', 'ETH-USDT-SWAP': 'ETH' };
+  var T = window.JUNO_TRADES, cur = 'ALL', names = { 'BTC-USDT-SWAP': 'BTC', 'ETH-USDT-SWAP': 'ETH', 'QQQUSDT': 'QQQ', 'SOXXUSDT': 'SOXX' };
   function p2(n) { return n < 10 ? '0' + n : '' + n; }
   function ts(t) { var d = new Date((t + 9 * 3600) * 1000); return p2(d.getUTCMonth() + 1) + '/' + p2(d.getUTCDate()) + ' ' + p2(d.getUTCHours()) + ':' + p2(d.getUTCMinutes()); }   // 한국 시간
   function px(x) { return x >= 1000 ? x.toLocaleString('en-US', { maximumFractionDigits: 0 }) : x.toFixed(2); }
