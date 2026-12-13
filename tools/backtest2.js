@@ -31,6 +31,7 @@ var R2 = {
   stopPct: 0,          // 손절 거리 상한(진입가 대비 비율, 예 0.02) — 증거금 −10%와 비교해 더 가까운 쪽
   half: null,          // 목표에서 일부 익절: {frac:0.5, ma:'20선'} 나머지는 본절 손절 + 해당 이평선 반대로 종가 돌파 시 청산(ma 없으면 본절만)
   onlySide: 0,         // -1이면 숏만 진입, 1이면 롱만 진입. allow는 그대로 두면 반대 장세 청산이 살아 있음
+  sess: null,          // [시작시, 끝시] UTC. 예 [13,20] = 미국 정규장(평일)에만 진입
   restAny: 0,          // (대조용) 어떤 청산이든 청산 뒤 이 시간 동안 새 진입 안 함
   conf: 1,             // 장세가 반대로 나온 봉이 연속 conf개면 청산
   be: 0, trail: null,  // be: 최대이익이 이 % 넘으면 손절을 본전으로 / trail: [시작%, 돌려줄 비율]
@@ -135,7 +136,8 @@ function run2(d, inst, R) {
       if (blk && !R.rsiExit.both && (bnc ? 1 : R.allow[lab]) === blk.side) continue;
       if (bnc ? R.bounce.indexOf(lab) < 0 : R.allow[lab] === undefined) continue;
       var side = bnc ? 1 : R.allow[lab], k = Math.round(R.from * bph), best = null;
-      if (R.onlySide && side !== R.onlySide) continue;   // 한쪽 방향만 진입(반대 장세 청산 규칙은 allow 그대로 유지)
+      if (R.onlySide && side !== R.onlySide) continue;
+      if (R.sess) { var hh2 = new Date(d.t[i] * 1000).getUTCHours(), dw2 = new Date(d.t[i] * 1000).getUTCDay(); if (dw2 === 0 || dw2 === 6 || hh2 < R.sess[0] || hh2 >= R.sess[1]) continue; }   // 정규장 시간대(UTC)·평일에만 진입   // 한쪽 방향만 진입(반대 장세 청산 규칙은 allow 그대로 유지)
       (bnc ? ['직전저점'] : R.entryLevels).forEach(function (nm) {
         if (!bnc && (((nm === '직전고점' || nm === 'BB상단') && R.allow[lab] > 0) || ((nm === '직전저점' || nm === 'BB하단') && R.allow[lab] < 0))) return;
         var a = lvl(nm), L = a && a[i]; if (L == null) return;
