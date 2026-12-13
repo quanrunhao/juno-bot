@@ -13,7 +13,7 @@ function study(inst) {
   var fund = new Array(N).fill(null), oi = new Array(N).fill(null), lsr = new Array(N).fill(null), tk = new Array(N).fill(null), top = new Array(N).fill(null), i, j;
   for (i = 0; i < N; i++) {
     while (fi + 1 < F.length && F[fi + 1][0] / 1000 <= d.t[i]) fi++;
-    if (F.length && F[fi][0] / 1000 <= d.t[i]) fund[i] = F[fi][1];
+    if (F.length && F[fi][0] / 1000 <= d.t[i] && d.t[i] - F[fi][0] / 1000 <= 9 * 3600) fund[i] = F[fi][1];   // 9시간 넘게 지난 값은 안 씀(월별 파일 끝 이후 공백)
     var m = mi.get(d.t[i]); if (m) { oi[i] = m[1]; lsr[i] = m[5]; top[i] = m[4]; tk[i] = m[6]; }
   }
   function fill(a) { var last = null; for (var k = 0; k < N; k++) { if (a[k] == null) a[k] = last; else last = a[k]; } }

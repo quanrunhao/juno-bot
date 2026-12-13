@@ -1,7 +1,7 @@
 // 내 방식 백테스트: 시드 1000달러, 기본 증거금 25달러(자리 등급에 따라 50/100), 다음 선에 닿을 때(롱은 패닉셀일 때도) 추가 매수(2차 +기본, 3차 +기본×4),
 // 증거금 −10%면 손절하되 가까운 믿을 만한 선(다음 이평선 너머)이 더 가까우면 거기서 손절. 손절 뒤 첫 진입은 기본 25달러로 복귀.
 // 사용: node tools/backtest2.js [봉=15m] [종목,..]. 주문 기능 없음. 신호는 봉 마감, 새 진입은 다음 봉 시가, 추가 매수·손절은 해당 가격에 체결된다고 본다.
-var B = require('../mix.js'), bt = require('./backtest.js'), IND = require('./indicators.js');
+var B = require('../mix.js'), bt = require('./backtest.js'), IND = require('./indicators.js'), DV = require('./derivs.js');
 var R2 = {
   seed: 1000, base: 25, fee: 0.0007, cap: 300,           // 합계 증거금 상한(달러)
   lev: { 'BTC-USDT-SWAP': 3, 'ETH-USDT-SWAP': 2, QQQUSDT: 2.5, SOXXUSDT: 3 },
@@ -19,6 +19,7 @@ var R2 = {
   rsiAdd: null,        // RSI 추가 매수 제한: {p:14, short:30, long:70} 숏은 RSI<short, 롱은 RSI>long 이면 추가 매수 안 함
   bbLen: 20, bbK: 2, bbTarget: false,   // 볼린저: 진입 후보 이름 'BB상단'(숏용)·'BB하단'(롱용), bbTarget=true면 반대쪽 밴드가 목표
   rangeBB: null,       // 횡보장 볼린저 반전: {tgt:'mid'|'opp', pad:0.3, minRR:1, reject:false}
+  deriv: null,         // 파생 데이터 필터(data/derivs 필요): {shortOiUp, shortPriceDown, shortFundNotLow, longTopNotHigh, longFundNotHigh} 해당 조건일 때만 그 방향 진입
   conf: 1,             // 장세가 반대로 나온 봉이 연속 conf개면 청산
   be: 0, trail: null,  // be: 최대이익이 이 % 넘으면 손절을 본전으로 / trail: [시작%, 돌려줄 비율]
   keepWin: 0,          // 최대이익이 이 % 넘은 거래는 장세 반대로 자르지 않음(손절·목표·추적으로만)
@@ -37,6 +38,7 @@ function run2(d, inst, R) {
   });
   var RX = R.rsiExit ? B.rsi(d.c, R.rsiExit.p || 14) : null, RA = R.rsiAdd ? B.rsi(d.c, R.rsiAdd.p || 14) : null;
   var RS = R.rsi ? B.rsi(d.c, R.rsi.p || 14) : null;
+  var DF = R.deriv ? DV.features(inst, d) : null;
   var HB = R.hull ? IND.hullBand(d, R.hull) : null;
   var KN = R.knn ? IND.knn(d, R.knn) : null;
   (function () {   // 볼린저 밴드: 중심선 = SMA(bbLen)(=20선과 같음), 상·하단 = 중심선 ± bbK×표준편차
@@ -112,6 +114,9 @@ function run2(d, inst, R) {
       if (!best) continue;
       if (KN && KN.sig[i] !== side) continue;
       if (HB && HB.dir[i] !== side) continue;
+      if (DF) { var dv = R.deriv;      // 파생 데이터 조건
+        if (side < 0) { if (dv.shortOiUp && !(DF.oiChg[i] > 0)) continue; if (dv.shortPriceDown && !(DF.pr24[i] < 0)) continue; if (dv.shortFundNotLow && !(DF.fund[i] != null && DF.fund[i] >= DF.q.fund[0])) continue; }
+        else { if (dv.longTopNotHigh && !(DF.top[i] != null && DF.top[i] <= DF.q.top[1])) continue; if (dv.longFundNotHigh && !(DF.fund[i] != null && DF.fund[i] <= DF.q.fund[1])) continue; } }
       if (RS) { var rv = RS[i]; if (rv == null) continue; if (side < 0 ? (rv < (R.rsi.sMin == null ? -1 : R.rsi.sMin) || rv > (R.rsi.sMax == null ? 101 : R.rsi.sMax)) : (rv < (R.rsi.lMin == null ? -1 : R.rsi.lMin) || rv > (R.rsi.lMax == null ? 101 : R.rsi.lMax))) continue; }     // kNN 신호가 진입 방향과 같을 때만
       if (bnc ? true : (R.volMin && (!R.volSide || R.volSide === side))) {
         var VM = bnc ? R.bounceVol : R.volMin;     // 거래량이 확 나온 뒤에만 진입
