@@ -10,4 +10,5 @@ var DAYS = +(process.env.DAYS || 30), BAR = +(process.env.MIN || 60), out = { ru
 });
 out.endT = endT;
 fs.writeFileSync(__dirname + '/../trades_data.js', 'window.JUNO_TRADES = ' + JSON.stringify(out) + ';\n');
+fs.writeFileSync(__dirname + '/../trades_data.json', JSON.stringify(out));   // 차트 사이트(juno-chart)가 불러가는 파일
 Object.keys(out.syms).forEach(function (k) { var a = out.syms[k].trades; console.log(k, a.length + '회', '합계', a.reduce(function (x, t) { return x + t.g; }, 0).toFixed(1)); });
