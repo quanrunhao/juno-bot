@@ -4,7 +4,7 @@
 var B = require('../mix.js'), bt = require('./backtest.js'), pb = require('./pullback_stats.js');
 var SPLIT = Date.UTC(2026, 5, 13) / 1000, WT = { 1: 4, 2: 3, 3: 2, 4: 1 }, DOWN = ['panicSell', 'downOne', 'down'], UP = ['up', 'upOne', 'panicBuy'];
 var DEF = { base: 25, fee: 0.0007, lev: { BTC: 3, ETH: 2 }, stopM: 0.10, cl: 0.005, tc: 0.15, ap: 0.5, k: 6, pad: 0.3, minStopV: 0, tgt: 'bot', tgtH: 48, minTgtV: 0.5, minRR: 1.2, maxH: 120,
-  exit20: false, regimeExit: false, dir: 'free' /* free | sym | crash */, needTier: 0 /* 2면 1·2티어 선이 자리에 포함돼야 함 */, minScore: 0, crashH: 72 };
+  exit20: false, regimeExit: false, maxWrong20: null, minER: 0, noRange: false, confirm: false, dir: 'free' /* free | sym | crash */, needTier: 0 /* 2면 1·2티어 선이 자리에 포함돼야 함 */, minScore: 0, crashH: 72 };
 function sma(a, n) { var o = new Array(a.length).fill(null), s = 0, i; for (i = 0; i < a.length; i++) { s += a[i]; if (i >= n) s -= a[i - n]; if (i >= n - 1) o[i] = s / n; } return o; }
 function vwma(c, v, n) { var o = new Array(c.length).fill(null), sp = 0, sv = 0, i; for (i = 0; i < c.length; i++) { sp += c[i] * v[i]; sv += v[i]; if (i >= n) { sp -= c[i - n] * v[i - n]; sv -= v[i - n]; } if (i >= n - 1 && sv > 0) o[i] = sp / sv; } return o; }
 function run(d, inst, R) {
@@ -14,6 +14,26 @@ function run(d, inst, R) {
   function close(i, px, why) {
     var not = R.base * lev, g = pos.side * (px / pos.e - 1) * not - not * R.fee; trades.push({ t0: d.t[pos.i0], t1: d.t[i], side: pos.side, e: pos.e, stop: pos.stop, tgt: pos.tgt, x: px, g: g, why: why, sc: pos.sc, tiers: pos.tiers, rr: pos.rr, lab: pos.lab });
     if (g < 0) { loss2++; if (loss2 >= 2) { rest = i + 24 * bph; loss2 = 0; } } else loss2 = 0; pos = null;
+  }
+  function detect(i) {   // i번째 봉에서 자리에 닿았는지(조건 통과 시 {side,zlo,zhi,best,i}), 아니면 null
+    var v = vol[i] / 100; if (!(v > 0)) return null;
+    var ls = [], tr, a, b2, grp, sc, j; for (tr = 1; tr <= 4; tr++) if (L[tr][i] != null) ls.push({ tr: tr, x: L[tr][i] }); ls.sort(function (p, q) { return p.x - q.x; });
+    var best = null;   // 가격 cl 안에 모인 선 묶음 중 점수(티어 가중 합)가 가장 큰 것
+    for (a = 0; a < ls.length; a++) { grp = [ls[a]]; for (b2 = a + 1; b2 < ls.length && ls[b2].x <= ls[a].x * (1 + R.cl); b2++) grp.push(ls[b2]); if (grp.length < 2) continue; sc = grp.reduce(function (s0, g) { return s0 + WT[g.tr]; }, 0); if (!best || sc > best.sc) best = { g: grp, sc: sc }; }
+    if (!best || best.sc < R.minScore) return null;
+    if (R.needTier && !best.g.some(function (g) { return g.tr <= R.needTier; })) return null;
+    var zlo = best.g[0].x, zhi = best.g[best.g.length - 1].x, hiP = -Infinity, loP = Infinity;
+    for (j = i - kb; j < i; j++) { hiP = Math.max(hiP, d.h[j]); loP = Math.min(loP, d.l[j]); }
+    var dist = d.c[i] < zlo ? (zlo - d.c[i]) / zlo : d.c[i] > zhi ? (d.c[i] - zhi) / zhi : 0, near = dist <= R.tc * v, side = 0;
+    if (near && d.h[i] >= zlo * (1 - R.tc * v) && hiP < zhi * (1 + R.tc * v) && loP <= zlo * (1 - R.ap * v)) side = -1;        // 아래에서 올라와 자리에 닿음 → 숏
+    else if (near && d.l[i] <= zhi * (1 + R.tc * v) && loP > zlo * (1 - R.tc * v) && hiP >= zhi * (1 + R.ap * v)) side = 1;   // 위에서 내려와 자리에 닿음 → 롱
+    if (!side) return null;
+    if (R.dir === 'sym' && (side < 0 ? DOWN : UP).indexOf(lab[i]) < 0) return null;
+    if (R.dir === 'crash' && (side < 0 ? DOWN.indexOf(lab[i]) < 0 : !(i - lastPanic <= ch && lab[i] !== 'panicSell'))) return null;
+    if (R.maxWrong20 != null) { var w = 0; for (j = i - 11; j <= i; j++) if (L[4][j] != null && (side < 0 ? d.c[j] > L[4][j] : d.c[j] < L[4][j])) w++; if (w > R.maxWrong20) return null; }   // 20선 반대쪽으로 종가 마감한 봉이 최근 12봉에 많으면(20선을 뚫고 온 것 = 추세 반전 신호) 제외
+    if (R.minER) { var k24 = Math.round(24 * bph), pth = 0; for (j = i - k24 + 1; j <= i; j++) pth += Math.abs(d.c[j] - d.c[j - 1]); if (!(pth > 0) || Math.abs(d.c[i] - d.c[i - k24]) / pth < R.minER) return null; }   // 24시간 효율비(순이동/총이동)가 낮으면 박스 횡보로 보고 제외
+    if (R.noRange && lab[i] === 'range') return null;
+    return { side: side, zlo: zlo, zhi: zhi, best: best, i: i };
   }
   for (i = Math.round(210); i < N - 1; i++) {
     if (lab[i] === 'panicSell') lastPanic = i;
@@ -27,20 +47,10 @@ function run(d, inst, R) {
       continue;
     }
     if (i < rest) continue;
-    var v = vol[i] / 100; if (!(v > 0)) continue;
-    var ls = []; for (var tr = 1; tr <= 4; tr++) if (L[tr][i] != null) ls.push({ tr: tr, x: L[tr][i] }); ls.sort(function (a, b) { return a.x - b.x; });
-    var best = null, a, b2, grp, sc;   // 가격 cl 안에 모인 선 묶음 중 점수(티어 가중 합)가 가장 큰 것
-    for (a = 0; a < ls.length; a++) { grp = [ls[a]]; for (b2 = a + 1; b2 < ls.length && ls[b2].x <= ls[a].x * (1 + R.cl); b2++) grp.push(ls[b2]); if (grp.length < 2) continue; sc = grp.reduce(function (s, g) { return s + WT[g.tr]; }, 0); if (!best || sc > best.sc) best = { g: grp, sc: sc }; }
-    if (!best || best.sc < R.minScore) continue;
-    if (R.needTier && !best.g.some(function (g) { return g.tr <= R.needTier; })) continue;
-    var zlo = best.g[0].x, zhi = best.g[best.g.length - 1].x, hiP = -Infinity, loP = Infinity;
-    for (j = i - kb; j < i; j++) { hiP = Math.max(hiP, d.h[j]); loP = Math.min(loP, d.l[j]); }
-    var dist = d.c[i] < zlo ? (zlo - d.c[i]) / zlo : d.c[i] > zhi ? (d.c[i] - zhi) / zhi : 0, near = dist <= R.tc * v, side = 0;
-    if (near && d.h[i] >= zlo * (1 - R.tc * v) && hiP < zhi * (1 + R.tc * v) && loP <= zlo * (1 - R.ap * v)) side = -1;        // 아래에서 올라와 자리에 닿음 → 숏
-    else if (near && d.l[i] <= zhi * (1 + R.tc * v) && loP > zlo * (1 - R.tc * v) && hiP >= zhi * (1 + R.ap * v)) side = 1;   // 위에서 내려와 자리에 닿음 → 롱
-    if (!side) continue;
-    if (R.dir === 'sym' && (side < 0 ? DOWN : UP).indexOf(lab[i]) < 0) continue;
-    if (R.dir === 'crash' && (side < 0 ? DOWN.indexOf(lab[i]) < 0 : !(i - lastPanic <= ch && lab[i] !== 'panicSell'))) continue;
+    var sg = R.confirm ? (function () { var p0 = detect(i - 1); if (!p0) return null; if (!(p0.side < 0 ? d.c[i] < d.o[i] : d.c[i] > d.o[i])) return null; return p0; })() : detect(i);   // confirm: 신호 다음 봉이 이익 방향으로 마감하면 그 다음 봉 시가에 진입
+    if (!sg) continue;
+    var side = sg.side, zlo = sg.zlo, zhi = sg.zhi, best = sg.best, v = vol[i] / 100; if (!(v > 0)) continue;
+    if (R.only && !R.only[sg.i]) continue;   // 특정 신호만 거래(표시한 자리의 결과 계산용)
     if (R.onSignal) { R.onSignal({ i: i, side: side, zlo: zlo, zhi: zhi, sc: best.sc, tiers: best.g.map(function (g) { return g.tr; }).join(''), lab: lab[i], v: v }); continue; }   // 표시용: 신호만 모으고 거래는 안 함
     var e = d.o[i + 1], st = side < 0 ? zhi * (1 + R.pad * v) : zlo * (1 - R.pad * v);
     if (R.minStopV) st = side < 0 ? Math.max(st, e * (1 + R.minStopV * v)) : Math.min(st, e * (1 - R.minStopV * v));
@@ -64,7 +74,9 @@ module.exports = { run: run, DEF: DEF, sum: sum };
 if (require.main === module) {
   var MIN = +(process.argv[2] || 30), D = {}; ['BTC-USDT-SWAP', 'ETH-USDT-SWAP'].forEach(function (s) { D[s] = pb.resample(bt.load(s, '15m'), MIN); });
   var VAR = [['A0 양방향·기본목표', {}], ['A1 장세 맞춰(sym)', { dir: 'sym' }], ['A2 롱은 급락 뒤만(crash)', { dir: 'crash' }], ['B  A1+손절 최소 0.5배', { dir: 'sym', minStopV: 0.5 }], ['C  A1+목표=가까운 선', { dir: 'sym', tgt: 'next' }],
-    ['D  A1+20선 되찾으면 청산', { dir: 'sym', exit20: true }], ['E  A1+가까운선+20선청산', { dir: 'sym', tgt: 'next', exit20: true }], ['F  A1+1·2티어 포함', { dir: 'sym', needTier: 2 }], ['G  A1+장세반대 청산', { dir: 'sym', regimeExit: true }]];
+    ['D  A1+20선 되찾으면 청산', { dir: 'sym', exit20: true }], ['E  A1+가까운선+20선청산', { dir: 'sym', tgt: 'next', exit20: true }], ['F  A1+1·2티어 포함', { dir: 'sym', needTier: 2 }], ['G  A1+장세반대 청산', { dir: 'sym', regimeExit: true }],
+    ['H1 A1+200선 포함 자리만', { dir: 'sym', needTier: 1 }], ['H2 A1+20선 반대마감 ≤3/12봉', { dir: 'sym', maxWrong20: 3 }], ['H3 A1+효율비 ≥0.10(박스 제외)', { dir: 'sym', minER: 0.10 }], ['H4 A1+횡보 장세 제외', { dir: 'sym', noRange: true }], ['H5 A1+다음 봉 확인 후 진입', { dir: 'sym', confirm: true }],
+    ['H6 A1+H1+H2+H3', { dir: 'sym', needTier: 1, maxWrong20: 3, minER: 0.10 }], ['H7 H6+다음 봉 확인', { dir: 'sym', needTier: 1, maxWrong20: 3, minER: 0.10, confirm: true }]];
   console.log(MIN + '분봉 · BTC+ETH 2년 (합계 $, PF) · 앞 1.5년 / 최근 6개월 · 롱 / 숏');
   VAR.forEach(function (v) {
     var T = []; Object.keys(D).forEach(function (s) { run(D[s], s, v[1]).forEach(function (t) { T.push(t); }); });
