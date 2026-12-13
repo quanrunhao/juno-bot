@@ -247,3 +247,14 @@ Juno Chart의 짝 프로젝트: 5분봉 장세 판별(원웨이/일반장) + 자
 
 ## 후보 C: 단순 추세 추종 (candidates/trend_following.md, tools/trend_bt.js·trend_long.js)
 - 돈치안 N 돌파 진입 + ATR×3 추적 손절, BTC·ETH 일봉·4시간봉(2년). 일봉 N10~55·k2~5 전부 플러스(PF 1.4~2.7, 앞/뒤 구간·롱/숏·BTC/ETH 모두 플러스), 4시간봉은 PF 1.1~1.3으로 약함. 펀딩 영향 없음. 거래 수가 적고(일봉 25~50회) 2년뿐이라 장기(BTC-USD 일봉 2014~)로 재확인 대기. v1.0 가상 기록과는 섞지 않음.
+
+## 반자동 자리 후보 (후보 B 이식, setups)
+- 목적: 사용자의 '티어 매매'(후보 B)는 기계 백테스트로 우위가 안 나와 자동화는 보류. 대신 **후보만 찾아 알려 주고 판단은 사람이 하는** 반자동. 주문 없음.
+- `tools/setups_scan.js` (30분마다, `.github/workflows/setups.yml` cron `2,32 * * * *`): 코인 BTC/ETH는 OKX 30분봉(마감봉만, 1700개), 주식은 `scripts/fetch_stocks_30m.py`(yfinance, 미국장 열린 시간에만; `.cache/` 는 git 제외)가 만든 봉. `tier_backtest.run` 의 `onSignal`/`scanLast`/`volArr`/`labArr` 훅으로 신호만 모은다(dir 'free'). 주식 변동폭은 앞선 20거래일 일중 고저폭 평균, 장세 라벨은 없음(코인만).
+- 종목: `data/setups/universe.json` (코인 2 + 미국 주식/ETF 25). 고치면 다음 실행부터 반영.
+- 산출물: `candidates.json`(최근 72시간, 차트용 봉·선 포함), `history.json`(가벼운 전체 기록 + 가상 결과 `out`), `state.json`(종목별 마지막 처리 봉), `decisions.json`(사용자 판단, setups.html 이 씀). 바뀐 게 없으면 커밋 안 함. 같은 방향 후보는 12시간 안에 중복 제외.
+- 제안(참고용): 손절 = 겹침 구간 바깥 + 0.3×변동폭, 목표1 = 수익 방향 가장 가까운 티어선(0.5×변동폭 이상 떨어진 것), 목표2 = 최근 96봉 극값, 둘 다 없으면 2×변동폭. 가상 결과는 다음 봉 시가 진입 → 손절/목표 먼저 닿는 쪽(1R=위험 1배), 코인 240봉/주식 130봉 시간 제한.
+- **포지션 크기 기준은 의도적으로 공백**(나중에 사용자가 정함). 화면에 "비워 둠"으로 표시.
+- 텔레그램: 저장소 Secrets 에 `TG_TOKEN`, `TG_CHAT` 가 있을 때만 알림(없으면 조용히 건너뜀). 시험: Actions → 자리 후보 감시 → Run workflow → tg_test=true. 봇은 사용자가 직접 만든다(토큰은 채팅·코드에 넣지 않기).
+- `setups.html`(ES5, iPad 가능): 후보 카드(미니 차트·손절/목표선·사실 지표) + 진입/패스 + 메모. 판단은 이 기기 localStorage 에 저장되고, 사용자가 이 기기에 GitHub 토큰(Contents 읽기/쓰기)을 넣으면 `data/setups/decisions.json` 에 병합(id별 ts 최신 우선)해 올린다. 토큰은 localStorage 만.
+- 주의: 주식은 후보 B 로직이 검증된 적 없음(코인도 우위 미확인). 이 단계는 '기록을 쌓아 나중에 사용자의 진입/패스 vs 기계 가상 결과를 비교'하려는 용도. 데이터 워크플로 실행 중에는 main 에 푸시 금지 규칙 그대로.

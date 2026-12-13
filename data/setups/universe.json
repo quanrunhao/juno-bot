@@ -1,0 +1,4 @@
+{
+  "crypto": ["BTC-USDT-SWAP", "ETH-USDT-SWAP"],
+  "stocks": ["SPY", "QQQ", "IWM", "SOXX", "SMH", "AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META", "TSLA", "AVGO", "AMD", "NFLX", "COST", "PLTR", "MU", "ORCL", "JPM", "XOM", "LLY", "UNH", "COIN", "MSTR"]
+}

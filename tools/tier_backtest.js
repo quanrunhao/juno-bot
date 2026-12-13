@@ -8,7 +8,7 @@ var DEF = { base: 25, fee: 0.0007, lev: { BTC: 3, ETH: 2 }, stopM: 0.10, cl: 0.0
 function sma(a, n) { var o = new Array(a.length).fill(null), s = 0, i; for (i = 0; i < a.length; i++) { s += a[i]; if (i >= n) s -= a[i - n]; if (i >= n - 1) o[i] = s / n; } return o; }
 function vwma(c, v, n) { var o = new Array(c.length).fill(null), sp = 0, sv = 0, i; for (i = 0; i < c.length; i++) { sp += c[i] * v[i]; sv += v[i]; if (i >= n) { sp -= c[i - n] * v[i - n]; sv -= v[i - n]; } if (i >= n - 1 && sv > 0) o[i] = sp / sv; } return o; }
 function run(d, inst, R) {
-  R = Object.assign({}, DEF, R || {}); var key = inst.slice(0, 3), lev = R.lev[key], N = d.c.length, bph = 3600 / (d.t[1] - d.t[0]), res = B.analyse(d, B.defaults()), lab = res.labels, vol = res.base.vol;
+  R = Object.assign({}, DEF, R || {}); var key = inst.slice(0, 3), lev = R.lev[key] || 1, N = d.c.length, bph = 3600 / (d.t[1] - d.t[0]), res = R.volArr && R.labArr ? null : B.analyse(d, B.defaults()), lab = R.labArr || res.labels, vol = R.volArr || res.base.vol;   // volArr(변동폭 %)·labArr 를 주면 장세 엔진 없이 실행(주식용)
   var L = { 1: sma(d.c, 200), 2: vwma(d.c, d.v, 100), 3: sma(d.c, 50), 4: sma(d.c, 20) }, kb = Math.max(2, Math.round(R.k * bph)), kt = Math.round(R.tgtH * bph), ch = Math.round(R.crashH * bph);
   var trades = [], pos = null, rest = 0, loss2 = 0, i, j, lastPanic = -1e9;
   function close(i, px, why) {
@@ -35,7 +35,7 @@ function run(d, inst, R) {
     if (R.noRange && lab[i] === 'range') return null;
     return { side: side, zlo: zlo, zhi: zhi, best: best, i: i };
   }
-  for (i = Math.round(210); i < N - 1; i++) {
+  for (i = Math.round(210); i < N - (R.scanLast ? 0 : 1); i++) {   // scanLast: 신호 감시 전용(마지막 마감 봉까지 확인, 진입은 안 함)
     if (lab[i] === 'panicSell') lastPanic = i;
     if (pos) {
       var sd = pos.side;
@@ -70,7 +70,7 @@ function run(d, inst, R) {
   return trades;
 }
 function sum(T) { var w = 0, l = 0, g = 0, n = T.length; T.forEach(function (t) { g += t.g; if (t.g > 0) w += t.g; else l -= t.g; }); return { n: n, g: g, pf: l ? w / l : 99, win: n ? T.filter(function (t) { return t.g > 0; }).length / n : 0 }; }
-module.exports = { run: run, DEF: DEF, sum: sum };
+module.exports = { run: run, DEF: DEF, sum: sum, sma: sma, vwma: vwma, WT: WT };
 if (require.main === module) {
   var MIN = +(process.argv[2] || 30), D = {}; ['BTC-USDT-SWAP', 'ETH-USDT-SWAP'].forEach(function (s) { D[s] = pb.resample(bt.load(s, '15m'), MIN); });
   var VAR = [['A0 양방향·기본목표', {}], ['A1 장세 맞춰(sym)', { dir: 'sym' }], ['A2 롱은 급락 뒤만(crash)', { dir: 'crash' }], ['B  A1+손절 최소 0.5배', { dir: 'sym', minStopV: 0.5 }], ['C  A1+목표=가까운 선', { dir: 'sym', tgt: 'next' }],
