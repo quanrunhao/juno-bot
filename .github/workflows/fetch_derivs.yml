@@ -1,0 +1,38 @@
+name: 펀딩비·미결제약정 받기
+# Binance 공개 보관소에서 펀딩비·미결제약정·롱숏 비율을 받아 data/derivs/ 에 저장한다. Actions 탭에서 "Run workflow".
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        description: '며칠 치'
+        default: '730'
+      syms:
+        description: '종목(쉼표). 예: BTCUSDT,ETHUSDT'
+        default: 'BTCUSDT,ETHUSDT'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fetch-derivs
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 받기
+        env:
+          DAYS: ${{ inputs.days }}
+          SYMS: ${{ inputs.syms }}
+        run: python3 scripts/fetch_derivs.py "$DAYS" "$SYMS"
+      - name: 저장
+        if: always()
+        run: |
+          git config user.name "juno-bot"
+          git config user.email "juno-bot@users.noreply.github.com"
+          git add data/derivs/*.csv
+          git diff --cached --quiet && echo "바뀐 게 없어요" && exit 0
+          git commit -m "펀딩비·미결제약정 데이터 갱신"
+          git push
