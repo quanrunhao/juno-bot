@@ -24,6 +24,7 @@ var R2 = {
   oiExit: null,        // 미결제약정 급감 청산(data/derivs 필요): {h:몇 시간 동안, drop:몇 % 이상 줄면, win:true(이익 중일 때만), rest:청산 뒤 쉬는 시간, side:-1(숏만)|1(롱만)|0(둘 다)}
   restStop: 0,         // 손절로 끝났을 때만 이 시간 동안 새 진입 안 함
   restLoss: 0,         // 손실로 끝난 모든 청산(손절·장세반대 손실) 뒤 쉼
+  funding: false,      // true면 보유 중 지나간 펀딩비 정산을 손익에 반영(data/derivs 필요, 2026-11-30까지만 있음)
   restAny: 0,          // (대조용) 어떤 청산이든 청산 뒤 이 시간 동안 새 진입 안 함
   conf: 1,             // 장세가 반대로 나온 봉이 연속 conf개면 청산
   be: 0, trail: null,  // be: 최대이익이 이 % 넘으면 손절을 본전으로 / trail: [시작%, 돌려줄 비율]
@@ -56,8 +57,10 @@ function run2(d, inst, R) {
   ext['VWMA100'] = B.vwma(d.c, d.v, 100);   // 거래량 가중 이동평균 100선(그 봉 단위)
   function lvl(nm) { if (ext[nm]) return ext[nm]; for (var k = 0; k < mas.length; k++) if (mas[k].name === nm) return mas[k].arr; return null; }
   function fill(px, m) { var not = m * lev; pos.cost += not * R.fee / 2; var tot = pos.not + not; pos.avg = (pos.avg * pos.not + px * not) / tot; pos.not = tot; pos.m += m; }
+  var FL = R.funding ? DV.fundingList(inst) : null;
+  function fundCost(i0, i1) { var c = 0, t0 = d.t[i0], t1 = d.t[i1]; for (var q = 0; q < FL.length; q++) if (FL[q][0] > t0 && FL[q][0] <= t1) c += FL[q][1]; return c * pos.side * pos.not; }   // 롱은 +펀딩비를 내고 숏은 받는다
   function close(i, px, why) {
-    var g = pos.side * (px / pos.avg - 1) * pos.not - pos.cost - pos.not * R.fee / 2; pnl += g; trades.push({ mfe: pos.mfe, g: g, m: pos.m, nAdd: pos.n - 1, why: why, side: pos.side, i0: pos.i0, i1: i, base: pos.b });
+    var g = pos.side * (px / pos.avg - 1) * pos.not - pos.cost - pos.not * R.fee / 2 - (FL ? fundCost(pos.i0, i) : 0); pnl += g; trades.push({ mfe: pos.mfe, g: g, m: pos.m, nAdd: pos.n - 1, why: why, side: pos.side, i0: pos.i0, i1: i, base: pos.b });
     if (R.restStop && why === '손절') restUntil = Math.max(restUntil, i + R.restStop * bph);
     if (R.restLoss && g < 0) restUntil = Math.max(restUntil, i + R.restLoss * bph);
     if (R.restAny) restUntil = Math.max(restUntil, i + R.restAny * bph);

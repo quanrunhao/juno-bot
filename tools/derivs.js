@@ -17,4 +17,6 @@ function features(inst, d) {
   var oiChg = oi.map(function (x, k) { return k >= h24 && x != null && oi[k - h24] ? (x / oi[k - h24] - 1) * 100 : null; }), pr24 = d.c.map(function (x, k) { return k >= h24 ? (x / d.c[k - h24] - 1) * 100 : null; });
   return { oi: oi, h24: h24, bph: bph, fund: fund, oiChg: oiChg, pr24: pr24, lsr: lsr, top: top, tk: tk, q: { fund: terc(fund), oiChg: terc(oiChg), lsr: terc(lsr), top: terc(top), tk: terc(tk) } };
 }
-module.exports = { features: features };
+// 정산 시각별 펀딩비 [[초,비율],...]
+function fundingList(inst) { return csv(DIR + '/' + MAP[inst] + '_funding.csv').map(function (x) { return [Math.round(x[0] / 1000), x[1]]; }); }
+module.exports = { features: features, fundingList: fundingList };
