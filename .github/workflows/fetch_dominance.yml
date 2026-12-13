@@ -24,4 +24,4 @@ jobs:
           git add data/dominance/*.csv
           git diff --cached --quiet && echo "바뀐 게 없어요" && exit 0
           git commit -m "USDT 도미넌스 재료 갱신"
-          git push
+          for i in 1 2 3 4 5; do git pull --rebase -q origin main && git push && break; sleep 5; done

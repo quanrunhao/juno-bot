@@ -35,4 +35,4 @@ jobs:
           git add data/derivs/*.csv
           git diff --cached --quiet && echo "바뀐 게 없어요" && exit 0
           git commit -m "펀딩비·미결제약정 데이터 갱신"
-          git push
+          for i in 1 2 3 4 5; do git pull --rebase -q origin main && git push && break; sleep 5; done
