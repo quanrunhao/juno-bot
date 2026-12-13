@@ -15,3 +15,5 @@ out.endT = endT;
 fs.writeFileSync(__dirname + '/../trades_data.js', 'window.JUNO_TRADES = ' + JSON.stringify(out) + ';\n');
 fs.writeFileSync(__dirname + '/../trades_data.json', JSON.stringify(out));   // 차트 사이트(juno-chart)가 불러가는 파일
 Object.keys(out.syms).forEach(function (k) { var a = out.syms[k].trades; console.log(k, a.length + '회', '합계', a.reduce(function (x, t) { return x + t.g; }, 0).toFixed(1)); });
+// 브라우저가 옛 데이터 파일을 붙들고 있지 않도록 trades.html 의 파일 주소에 새 번호를 붙인다
+var hp = __dirname + '/../trades.html', hs = fs.readFileSync(hp, 'utf8').replace(/trades_data\.js(\?v=\d+)?"/, 'trades_data.js?v=' + Date.now() + '"'); fs.writeFileSync(hp, hs);

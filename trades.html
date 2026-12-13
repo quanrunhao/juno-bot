@@ -30,7 +30,7 @@
   <div class="sum" id="sum"></div>
   <div id="list"></div>
 </div>
-<script src="trades_data.js"></script>
+<script src="trades_data.js?v=1797136282504"></script>
 <script>
 (function () {
   var T = window.JUNO_TRADES, cur = 'ALL', names = { 'BTC-USDT-SWAP': 'BTC', 'ETH-USDT-SWAP': 'ETH', 'QQQUSDT': 'QQQ', 'SOXXUSDT': 'SOXX' };
@@ -108,7 +108,7 @@
         '<tr><td>증거금 · 레버리지</td><td>' + R.m + '달러 · ' + o.lev + '배' + (R.add ? ' · 추가매수 있음' : '') + '</td></tr></table><canvas id="c' + i + '"></canvas></div>';
     }
     document.getElementById('list').innerHTML = h || '<div class="note">기록이 없어요</div>';
-    for (i = 0; i < r.length; i++) { var cv = document.getElementById('c' + i); if (cv) chart(cv, r[i]); }
+    for (i = 0; i < r.length; i++) { var cv = document.getElementById('c' + i); if (!cv) continue; try { if (!T.syms[r[i].k].bars) throw new Error('nobars'); chart(cv, r[i]); } catch (e) { cv.style.display = 'none'; if (i === 0) document.getElementById('sum').innerHTML += '<div class="note">차트 데이터가 아직 안 왔어요. 페이지를 완전히 새로고침해 주세요.</div>'; } }
   }
   var tb = document.getElementById('tabs'), ks = ['ALL'], k, i;
   for (k in T.syms) ks.push(k);
