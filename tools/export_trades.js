@@ -5,7 +5,9 @@ var DAYS = +(process.env.DAYS || 90), BAR = +(process.env.MIN || 60), out = { ru
   var crypto = s.indexOf('SWAP') > 0;   // 펀딩·OI 데이터는 BTC/ETH만 있음 → 주식형은 크기 조절·펀딩 없이
   var d = pb.resample(bt.load(s, '15m'), BAR), R = Object.assign({}, run.R2, { funding: crypto, allow: { down: -1, downOne: -1 }, dsize: crypto ? { qOi: [0, 0], shortOi: [0.5, 0.5, 1.5] } : null });
   var r = run.run2(d, s, R), t1 = d.t[d.t.length - 1], from = t1 - DAYS * 86400; endT = Math.max(endT, t1);
-  out.syms[s] = { lev: R.lev[s] || 2, trades: r.trades.filter(function (t) { return t.t0 >= from; }).map(function (t) {
+  var b0 = Math.max(0, d.t.findIndex(function (x) { return x >= from; }) - 120), bars = [];   // 캔들(앞쪽 120봉은 이평선 계산용)
+  for (var q = b0; q < d.t.length; q++) bars.push([d.t[q], +d.o[q].toFixed(2), +d.h[q].toFixed(2), +d.l[q].toFixed(2), +d.c[q].toFixed(2), Math.round(d.v[q])]);
+  out.syms[s] = { lev: R.lev[s] || 2, bars: bars, trades: r.trades.filter(function (t) { return t.t0 >= from; }).map(function (t) {
     return { t0: t.t0, t1: t.t1, e: +t.e0.toFixed(2), s: +t.s0.toFixed(2), tg: +t.tgt.toFixed(2), x: +t.px.toFixed(2), m: +t.m.toFixed(1), g: +t.g.toFixed(2), why: t.why, add: t.nAdd };
   }) };
 });

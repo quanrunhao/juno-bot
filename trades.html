@@ -17,6 +17,7 @@
   .t { margin:0 14px 8px; padding:10px 12px; border-radius:10px; background:#171b24; border-left:5px solid #8a90a0; font-size:14px; }
   .t.w { border-left-color:#3fbf7f; } .t.l { border-left-color:#ff6b6b; }
   .t .h { font-size:15px; } .t .h span { float:right; font-weight:bold; }
+  .t canvas { display:block; width:100%; height:190px; margin-top:6px; border-radius:6px; background:#0f141c; }
   .t table { border-collapse:collapse; margin-top:4px; width:100%; } .t td { padding:1px 0; color:#8a90a0; } .t td + td { color:#e8eaf0; text-align:right; }
 </style>
 </head>
@@ -46,6 +47,52 @@
     out.sort(function (a, b) { return b.t.t0 - a.t.t0; });
     return out;
   }
+
+  // 이평선(20·50·거래량가중 100) 계산: 종목별로 한 번만
+  var IND = {};
+  function ind(k) {
+    if (IND[k]) return IND[k];
+    var B = T.syms[k].bars, n = B.length, a20 = [], a50 = [], v100 = [], i, j, s, sv, sw;
+    for (i = 0; i < n; i++) {
+      a20.push(i >= 19 ? avg(B, i, 20) : null); a50.push(i >= 49 ? avg(B, i, 50) : null);
+      if (i >= 99) { sv = 0; sw = 0; for (j = i - 99; j <= i; j++) { sv += B[j][4] * B[j][5]; sw += B[j][5]; } v100.push(sw ? sv / sw : null); } else v100.push(null);
+    }
+    return (IND[k] = { a20: a20, a50: a50, v: v100 });
+  }
+  function avg(B, i, n) { var s = 0, j; for (j = i - n + 1; j <= i; j++) s += B[j][4]; return s / n; }
+  function chart(cv, o) {
+    var R = o.t, B = T.syms[o.k].bars, M = ind(o.k), i0 = -1, i1 = -1, i;
+    for (i = 0; i < B.length; i++) { if (i0 < 0 && B[i][0] >= R.t0) i0 = i; if (B[i][0] <= R.t1) i1 = i; }
+    if (i0 < 0) return;
+    var a = Math.max(0, i0 - 28), b = Math.min(B.length - 1, Math.max(i1, i0) + 14), n = b - a + 1;
+    var dpr = window.devicePixelRatio || 1, W = cv.clientWidth || 340, H = 190, ctx = cv.getContext('2d');
+    cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    var lo = 1e12, hi = 0;
+    for (i = a; i <= b; i++) { lo = Math.min(lo, B[i][3]); hi = Math.max(hi, B[i][2]); }
+    var span = hi - lo; lo = Math.min(lo, R.s, R.e); hi = Math.max(hi, R.s, R.e);
+    var tgIn = R.tg >= lo - span * 0.5 && R.tg <= hi + span * 0.5;      // 목표가 너무 멀면 범위에 넣지 않고 화살표로만 표시
+    if (tgIn) { lo = Math.min(lo, R.tg); hi = Math.max(hi, R.tg); }
+    var pad = (hi - lo) * 0.06; lo -= pad; hi += pad;
+    var L = 6, Rr = 72, cw = (W - L - Rr) / n;
+    function X(k) { return L + (k - a + 0.5) * cw; }
+    function Y(p) { return 6 + (hi - p) / (hi - lo) * (H - 14); }
+    function line(arr, col) { ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.beginPath(); var st = false; for (var k = a; k <= b; k++) { if (arr[k] == null) continue; if (!st) { ctx.moveTo(X(k), Y(arr[k])); st = true; } else ctx.lineTo(X(k), Y(arr[k])); } ctx.stroke(); }
+    line(M.a20, '#7ac74f'); line(M.a50, '#4db8e8'); line(M.v, '#9aa0ad');
+    var x0 = L + (i0 - a + 0.5) * cw, x1 = L + (Math.max(i1, i0) - a + 0.5) * cw;
+    ctx.globalAlpha = 0.12; ctx.fillStyle = '#3fbf7f'; ctx.fillRect(x0, Math.min(Y(R.e), Y(Math.max(R.tg, lo))), x1 - x0, Math.abs(Y(Math.max(R.tg, lo)) - Y(R.e)));
+    ctx.fillStyle = '#ff6b6b'; ctx.fillRect(x0, Math.min(Y(R.e), Y(R.s)), x1 - x0, Math.abs(Y(R.s) - Y(R.e))); ctx.globalAlpha = 1;
+    for (i = a; i <= b; i++) {
+      var c = B[i], up = c[4] >= c[1], col = up ? '#3fbf7f' : '#ff6b6b', cx = L + (i - a + 0.5) * cw;
+      ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(cx, Y(c[2])); ctx.lineTo(cx, Y(c[3])); ctx.stroke();
+      var yt = Y(Math.max(c[1], c[4])), hh = Math.max(1, Math.abs(Y(c[1]) - Y(c[4]))); ctx.fillRect(cx - Math.max(1, cw * 0.32), yt, Math.max(2, cw * 0.64), hh);
+    }
+    function hl(p, col, txt) { ctx.save(); ctx.strokeStyle = col; ctx.fillStyle = col; ctx.setLineDash([4, 3]); ctx.beginPath(); ctx.moveTo(x0, Y(p)); ctx.lineTo(W - Rr + 2, Y(p)); ctx.stroke(); ctx.setLineDash([]); ctx.font = '10px sans-serif'; ctx.textBaseline = 'middle'; ctx.fillText(txt, W - Rr + 4, Y(p)); ctx.restore(); }
+    hl(R.e, '#e8eaf0', px(R.e) + ' 진입'); hl(R.s, '#ff6b6b', px(R.s) + ' 손절');
+    if (tgIn) hl(R.tg, '#3fbf7f', px(R.tg) + ' 목표'); else { ctx.fillStyle = '#3fbf7f'; ctx.font = '10px sans-serif'; ctx.textBaseline = 'bottom'; ctx.fillText('▼ 목표 ' + px(R.tg), W - Rr - 90, H - 2); }
+    ctx.fillStyle = '#e8eaf0'; ctx.beginPath(); ctx.moveTo(x0 - 5, Y(R.e) - 10); ctx.lineTo(x0 + 5, Y(R.e) - 10); ctx.lineTo(x0, Y(R.e) - 2); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = R.g > 0 ? '#3fbf7f' : '#ff6b6b'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x0, Y(R.e)); ctx.lineTo(x1, Y(R.x)); ctx.stroke();
+    ctx.fillStyle = R.g > 0 ? '#3fbf7f' : '#ff6b6b'; ctx.beginPath(); ctx.arc(x1, Y(R.x), 4, 0, 7); ctx.fill();
+  }
   function draw() {
     var r = rows(), tot = 0, w = 0, i, h = '', R, rr, o;
     for (i = 0; i < r.length; i++) { tot += r[i].t.g; if (r[i].t.g > 0) w++; }
@@ -58,9 +105,10 @@
         '<tr><td>익절 자리</td><td>' + px(R.tg) + ' (' + pc(R.tg, R.e) + ')</td></tr>' +
         '<tr><td>계획한 손익비</td><td>1 : ' + rr.toFixed(1) + '</td></tr>' +
         '<tr><td>청산</td><td>' + ts(R.t1) + ' · ' + px(R.x) + ' · ' + R.why + ' (' + hours(R.t0, R.t1) + ' 보유)</td></tr>' +
-        '<tr><td>증거금 · 레버리지</td><td>' + R.m + '달러 · ' + o.lev + '배' + (R.add ? ' · 추가매수 있음' : '') + '</td></tr></table></div>';
+        '<tr><td>증거금 · 레버리지</td><td>' + R.m + '달러 · ' + o.lev + '배' + (R.add ? ' · 추가매수 있음' : '') + '</td></tr></table><canvas id="c' + i + '"></canvas></div>';
     }
     document.getElementById('list').innerHTML = h || '<div class="note">기록이 없어요</div>';
+    for (i = 0; i < r.length; i++) { var cv = document.getElementById('c' + i); if (cv) chart(cv, r[i]); }
   }
   var tb = document.getElementById('tabs'), ks = ['ALL'], k, i;
   for (k in T.syms) ks.push(k);
