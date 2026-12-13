@@ -1,0 +1,27 @@
+name: USDT 도미넌스 재료 받기
+# CoinGecko 에서 상위 코인 시가총액(일 365일·시간 90일)을 받아 data/dominance/ 에 저장한다. Actions 탭에서 "Run workflow".
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+
+concurrency:
+  group: fetch-dominance
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 받기
+        run: python3 scripts/fetch_dominance.py
+      - name: 저장
+        if: always()
+        run: |
+          git config user.name "juno-bot"
+          git config user.email "juno-bot@users.noreply.github.com"
+          git add data/dominance/*.csv
+          git diff --cached --quiet && echo "바뀐 게 없어요" && exit 0
+          git commit -m "USDT 도미넌스 재료 갱신"
+          git push

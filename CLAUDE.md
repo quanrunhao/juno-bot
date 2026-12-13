@@ -189,3 +189,7 @@ Juno Chart의 짝 프로젝트: 5분봉 장세 판별(원웨이/일반장) + 자
 ## 실제 주식 봉 받기 (scripts/fetch_stocks.py + .github/workflows/fetch_stocks.yml)
 - 야후 파이낸스(yfinance)로 QQQ·SOXX·^NDX·^SOX 1시간봉(최대 730일, 정규장)·일봉(전체)을 data/stocks/<종목>_1H.csv·_1D.csv 에 저장(t ms,o,h,l,c,v). Actions "실제 주식 봉 받기"에서 Run workflow. 샌드박스에서는 야후에 못 닿아 변환 로직만 확인(실제 호출 미확인).
 - 목적: Bybit 주식 선물(주말 거래·얇은 호가)이 아닌 진짜 주식 데이터로 주식형 규칙을 다시 시험. 1시간봉은 2년, 일봉은 수십 년.
+
+## USDT 도미넌스 재료 받기 (scripts/fetch_dominance.py + .github/workflows/fetch_dominance.yml)
+- 트레이딩뷰 USDT.D 는 직접 못 받으므로 CoinGecko 공개 API 로 상위 10개 코인(USDT·BTC·ETH·BNB·XRP·SOL·USDC·DOGE·TRX·ADA) 시가총액을 받아 data/dominance/<코인>_daily.csv(365일)·_hourly.csv(90일)에 저장. 'USDT / 상위 10개 합계'로 근사 도미넌스를 계산해 BTC·ETH 움직임과 비교한다(방향·변화량 위주, 절대값은 트레이딩뷰와 다름). 호출 제한 때문에 실행에 몇 분 걸림. 아직 실행 전.
+- 주식 받기(fetch_stocks)와 동시에 돌리면 push 가 겹칠 수 있으니 하나 끝난 뒤 실행.
