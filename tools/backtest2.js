@@ -29,6 +29,7 @@ var R2 = {
   volClamp: 0,         // 목표 계산용 변동폭을 30일 중앙값의 몇 배로 자름(예 1.5)
   stopLevels: null,    // 손절 기준선으로 쓸 선 목록(기본은 levels). 예 ['20선','50선','VWMA100','200선']
   stopPct: 0,          // 손절 거리 상한(진입가 대비 비율, 예 0.02) — 증거금 −10%와 비교해 더 가까운 쪽
+  half: null,          // 목표에서 일부 익절: {frac:0.5, ma:'20선'} 나머지는 본절 손절 + 해당 이평선 반대로 종가 돌파 시 청산(ma 없으면 본절만)
   restAny: 0,          // (대조용) 어떤 청산이든 청산 뒤 이 시간 동안 새 진입 안 함
   conf: 1,             // 장세가 반대로 나온 봉이 연속 conf개면 청산
   be: 0, trail: null,  // be: 최대이익이 이 % 넘으면 손절을 본전으로 / trail: [시작%, 돌려줄 비율]
@@ -75,6 +76,11 @@ function run2(d, inst, R) {
     (R.stopLevels || R.levels).forEach(function (nm) { var a = lvl(nm); if (!a || a[i] == null) return; var L = a[i]; if (side < 0 ? L > from : L < from) if (best === null || (side < 0 ? L < best : L > best)) best = L; });
     return best === null ? null : best * (1 + (side < 0 ? 1 : -1) * R.stopPad * v);
   }
+  function closePart(i, px, why, fr) {   // 포지션 일부(fr 비율)만 청산하고 나머지는 계속 보유
+    var nt = pos.not * fr, cs = pos.cost * fr + nt * R.fee / 2, g = pos.side * (px / pos.avg - 1) * nt - cs - (FL ? fundCost(pos.i0, i) * fr : 0); pnl += g;
+    trades.push({ e0: pos.e0, s0: pos.s0, stop: pos.stop, tgt: pos.tgt, px: px, t0: d.t[pos.i0], t1: d.t[i], lev: lev, mfe: pos.mfe, g: g, m: pos.m * fr, nAdd: pos.n - 1, why: why, side: pos.side, i0: pos.i0, i1: i, base: pos.b });
+    pos.not -= nt; pos.m -= pos.m * fr; pos.cost -= pos.cost * fr; if (pnl > peak) peak = pnl;
+  }
   function setStop(i) {
     var cap = pos.avg * (1 - pos.side * Math.min(R.stopM / lev, R.stopPct || 9)), ref = nextStop(i, pos.side, pos.lastP);
     pos.stop = ref === null ? cap : (pos.side < 0 ? Math.min(cap, ref) : Math.max(cap, ref));
@@ -97,6 +103,10 @@ function run2(d, inst, R) {
         if (trig === null && pos.side > 0 && lab === 'panicSell' && d.c[i] < pos.lastP) trig = d.c[i];
         if (trig !== null) { var m = Math.min(pos.b * R.adds[pos.n - 1], R.cap - pos.m); if (m > 0) { fill(trig, m); pos.n++; pos.lastP = trig; setStop(i); if (pos.side < 0 ? d.h[i] >= pos.stop : d.l[i] <= pos.stop) { close(i, pos.stop, '손절'); continue; } } else pos.n = R.adds.length + 1; }
       }
+      if (!pos.half && R.half && (pos.side > 0 ? d.h[i] >= pos.tgt : d.l[i] <= pos.tgt)) {   // 목표에서 반절 익절, 나머지는 본절 손절 + 20선 돌파 때까지
+        closePart(i, pos.tgt, '목표(반절)', R.half.frac || 0.5); pos.half = true; pos.stop = pos.side > 0 ? pos.avg * 1.0008 : pos.avg * 0.9992; pos.tgt = pos.side > 0 ? Infinity : 0; continue;
+      }
+      if (pos.half && R.half.ma) { var hm = lvl(R.half.ma); if (hm && hm[i] != null && (pos.side < 0 ? d.c[i] > hm[i] : d.c[i] < hm[i])) { close(i, d.c[i], '20선돌파'); continue; } }
       if (pos.side > 0 ? d.h[i] >= pos.tgt : d.l[i] <= pos.tgt) { close(i, pos.tgt, '목표'); continue; }
       pos.opp = (pos.exitSet ? pos.exitSet.indexOf(lab) >= 0 : pos.bounce ? R.bounceExit.indexOf(lab) >= 0 : (R.allow[lab] !== undefined && R.allow[lab] === -pos.side)) ? pos.opp + 1 : 0;
       if (R.regimeExit && pos.opp >= R.conf && !(R.keepWin && pos.mfe >= R.keepWin)) { close(i, d.c[i], '장세반대'); continue; }
