@@ -1,9 +1,9 @@
 // 선택한 규칙(1시간봉·숏만·OI 증가 때 크기 키움·펀딩 반영)으로 최근 N일 거래를 뽑아 trades_data.js 로 저장 → trades.html 에서 표시
 var fs = require('fs'), bt = require('./backtest.js'), run = require('./backtest2.js'), pb = require('./pullback_stats.js');
-var DAYS = +(process.env.DAYS || 90), BAR = +(process.env.MIN || 60), out = { rule: BAR + '분봉 · 숏만 · (BTC·ETH) OI 증가 시 크기 1.5배(감소 0.5배)·펀딩비 반영 / (QQQ·SOXX) 크기 조절·펀딩 없음', days: DAYS, syms: {} }, endT = 0;
+var DAYS = +(process.env.DAYS || 90), BAR = +(process.env.MIN || 60), out = { rule: BAR + '분봉 · 숏만(반대 장세 되면 청산) · (BTC·ETH) OI 증가 시 크기 1.5배(감소 0.5배)·펀딩비 반영 / (QQQ·SOXX) 크기 조절·펀딩 없음', days: DAYS, syms: {} }, endT = 0;
 ['BTC-USDT-SWAP', 'ETH-USDT-SWAP', 'QQQUSDT', 'SOXXUSDT'].forEach(function (s) {
   var crypto = s.indexOf('SWAP') > 0;   // 펀딩·OI 데이터는 BTC/ETH만 있음 → 주식형은 크기 조절·펀딩 없이
-  var d = pb.resample(bt.load(s, '15m'), BAR), R = Object.assign({}, run.R2, { funding: crypto, allow: { down: -1, downOne: -1 }, dsize: crypto ? { qOi: [0, 0], shortOi: [0.5, 0.5, 1.5] } : null });
+  var d = pb.resample(bt.load(s, '15m'), BAR), R = Object.assign({}, run.R2, { funding: crypto, onlySide: -1, dsize: crypto ? { qOi: [0, 0], shortOi: [0.5, 0.5, 1.5] } : null });
   var r = run.run2(d, s, R), t1 = d.t[d.t.length - 1], from = t1 - DAYS * 86400; endT = Math.max(endT, t1);
   var b0 = Math.max(0, d.t.findIndex(function (x) { return x >= from; }) - 120), bars = [];   // 캔들(앞쪽 120봉은 이평선 계산용)
   for (var q = b0; q < d.t.length; q++) bars.push([d.t[q], +d.o[q].toFixed(2), +d.h[q].toFixed(2), +d.l[q].toFixed(2), +d.c[q].toFixed(2), Math.round(d.v[q])]);
