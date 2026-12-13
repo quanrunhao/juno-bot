@@ -32,6 +32,7 @@ var R2 = {
   half: null,          // 목표에서 일부 익절: {frac:0.5, ma:'20선'} 나머지는 본절 손절 + 해당 이평선 반대로 종가 돌파 시 청산(ma 없으면 본절만)
   onlySide: 0,         // -1이면 숏만 진입, 1이면 롱만 진입. allow는 그대로 두면 반대 장세 청산이 살아 있음
   sess: null,          // [시작시, 끝시] UTC. 예 [13,20] = 미국 정규장(평일)에만 진입
+  dry: null,           // {side:-1, h:6, base:48, max:1, mul?}: 그 방향 진입 때 최근 h시간 거래량/앞 base시간 평균이 max 넘으면 진입 금지(mul이 있으면 크기 mul배)
   restAny: 0,          // (대조용) 어떤 청산이든 청산 뒤 이 시간 동안 새 진입 안 함
   conf: 1,             // 장세가 반대로 나온 봉이 연속 conf개면 청산
   be: 0, trail: null,  // be: 최대이익이 이 % 넘으면 손절을 본전으로 / trail: [시작%, 돌려줄 비율]
@@ -67,7 +68,7 @@ function run2(d, inst, R) {
   var FL = R.funding ? DV.fundingList(inst) : null;
   function fundCost(i0, i1) { var c = 0, t0 = d.t[i0], t1 = d.t[i1]; for (var q = 0; q < FL.length; q++) if (FL[q][0] > t0 && FL[q][0] <= t1) c += FL[q][1]; return c * pos.side * pos.not; }   // 롱은 +펀딩비를 내고 숏은 받는다
   function close(i, px, why) {
-    var g = pos.side * (px / pos.avg - 1) * pos.not - pos.cost - pos.not * R.fee / 2 - (FL ? fundCost(pos.i0, i) : 0); pnl += g; trades.push({ e0: pos.e0, s0: pos.s0, stop: pos.stop, tgt: pos.tgt, px: px, t0: d.t[pos.i0], t1: d.t[i], lev: lev, mfe: pos.mfe, g: g, m: pos.m, nAdd: pos.n - 1, why: why, side: pos.side, i0: pos.i0, i1: i, base: pos.b });
+    var g = pos.side * (px / pos.avg - 1) * pos.not - pos.cost - pos.not * R.fee / 2 - (FL ? fundCost(pos.i0, i) : 0); pnl += g; trades.push({ lv: pos.lv, lab: pos.lab, rr: pos.rr, gr: pos.gr, e0: pos.e0, s0: pos.s0, stop: pos.stop, tgt: pos.tgt, px: px, t0: d.t[pos.i0], t1: d.t[i], lev: lev, mfe: pos.mfe, g: g, m: pos.m, nAdd: pos.n - 1, why: why, side: pos.side, i0: pos.i0, i1: i, base: pos.b });
     if (R.restStop && why === '손절') restUntil = Math.max(restUntil, i + R.restStop * bph);
     if (R.restLoss && g < 0) restUntil = Math.max(restUntil, i + R.restLoss * bph);
     if (R.restAny) restUntil = Math.max(restUntil, i + R.restAny * bph);
@@ -159,6 +160,12 @@ function run2(d, inst, R) {
         for (z = i - kv + 1; z <= i; z++) mx = Math.max(mx, d.v[z]); for (z = i - kv - kb + 1; z <= i - kv; z++) sm += d.v[z];
         if (!(sm > 0) || mx / (sm / kb) < VM) continue;
       }
+      var dryMul = 1;
+      if (R.dry && side === R.dry.side) {      // 되돌림 거래량: 최근 h시간 평균 / 그 앞 base시간 평균. max 이상이면 진입 금지(mul 없으면) 또는 크기 mul배
+        var nh = Math.max(1, Math.round(R.dry.h * bph)), nb = Math.max(1, Math.round(R.dry.base * bph)), vs2 = 0, vp2 = 0, z3;
+        for (z3 = i - nh + 1; z3 <= i; z3++) vs2 += d.v[z3]; vs2 /= nh; for (z3 = i - nh - nb + 1; z3 <= i - nh; z3++) vp2 += d.v[z3]; vp2 /= nb;
+        if (vp2 > 0 && vs2 / vp2 > R.dry.max) { if (R.dry.mul) dryMul = R.dry.mul; else continue; }
+      }
       var e = d.o[i + 1], kk = Math.round(R.tgtH * bph), ex = side < 0 ? Infinity : -Infinity, j2; for (j2 = i - kk; j2 <= i; j2++) ex = side < 0 ? Math.min(ex, d.l[j2]) : Math.max(ex, d.h[j2]);
       var bbT = R.bbTarget ? ext[side < 0 ? 'BB하단' : 'BB상단'][i] : null;     // 볼린저 반대쪽 밴드를 목표로(0.8×변동폭 이상 떨어져 있을 때)
     if (bbT != null && Math.abs(bbT - e) / e >= 0.8 * v && (side < 0 ? bbT < e : bbT > e)) ex = bbT;
@@ -177,7 +184,8 @@ function run2(d, inst, R) {
       if (side < 0) { mul *= f3(DS.oiChg[i], ds.qOi || DS.q.oiChg, ds.shortOi); mul *= f3(DS.fund[i], DS.q.fund, ds.shortFund); } else { mul *= f3(DS.top[i], DS.q.top, ds.longTop); mul *= f3(DS.fund[i], DS.q.fund, ds.longFund); }
       b = b * mul;
     }
-    pos = { side: side, avg: e, not: 0, m: 0, n: 1, b: b, lastP: e, cost: 0, tgt: tgt, i0: i + 1, mfe: 0, opp: 0, bounce: bnc }; fill(e, b); setStop(i); pos.e0 = e; pos.s0 = pos.stop;
+    b = b * dryMul;
+    pos = { side: side, avg: e, not: 0, m: 0, n: 1, b: b, lastP: e, cost: 0, tgt: tgt, i0: i + 1, mfe: 0, opp: 0, bounce: bnc, lv: best.lv, lab: lab, rr: rr, gr: g }; fill(e, b); setStop(i); pos.e0 = e; pos.s0 = pos.stop;
     }
   }
   var n = trades.length, w = trades.filter(function (t) { return t.g > 0; }).length, ad = trades.filter(function (t) { return t.nAdd > 0; }).length;
