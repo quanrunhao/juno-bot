@@ -41,6 +41,7 @@ function run(d, inst, R) {
     if (!side) continue;
     if (R.dir === 'sym' && (side < 0 ? DOWN : UP).indexOf(lab[i]) < 0) continue;
     if (R.dir === 'crash' && (side < 0 ? DOWN.indexOf(lab[i]) < 0 : !(i - lastPanic <= ch && lab[i] !== 'panicSell'))) continue;
+    if (R.onSignal) { R.onSignal({ i: i, side: side, zlo: zlo, zhi: zhi, sc: best.sc, tiers: best.g.map(function (g) { return g.tr; }).join(''), lab: lab[i], v: v }); continue; }   // 표시용: 신호만 모으고 거래는 안 함
     var e = d.o[i + 1], st = side < 0 ? zhi * (1 + R.pad * v) : zlo * (1 - R.pad * v);
     if (R.minStopV) st = side < 0 ? Math.max(st, e * (1 + R.minStopV * v)) : Math.min(st, e * (1 - R.minStopV * v));
     var cap = e * (1 - side * R.stopM / lev); st = side < 0 ? Math.min(st, cap) : Math.max(st, cap);

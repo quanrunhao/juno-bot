@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Juno Bot · 자리 표시하기</title>
+<style>
+  /* iOS 12 Safari 기준: ES5, flex gap 없음 */
+  html,body { margin:0; background:#0f141c; color:#e8eaf0; font:15px/1.5 -apple-system,sans-serif; -webkit-text-size-adjust:100%; }
+  .wrap { padding:12px 0 40px; max-width:820px; margin:0 auto; }
+  h1 { font-size:16px; margin:0 14px 6px; } h1 i { color:#5b9dff; font-style:normal; }
+  .note { margin:0 14px 10px; color:#8a90a0; font-size:13px; }
+  .sum { margin:0 14px 10px; padding:10px 14px; border-radius:10px; background:#171b24; position:sticky; top:0; z-index:5; }
+  .c { margin:0 14px 12px; padding:10px 12px; border-radius:10px; background:#171b24; border-left:5px solid #262b38; }
+  .c.done { border-left-color:#5b9dff; }
+  .c .h { font-size:15px; margin-bottom:4px; } .c .h span { color:#8a90a0; font-size:13px; }
+  .c canvas { display:block; width:100%; height:240px; border-radius:6px; background:#0f141c; }
+  .btns { margin-top:8px; } .btns button { background:#0f141c; color:#e8eaf0; border:1px solid #262b38; border-radius:6px; padding:8px 8px; font-size:14px; margin:0 6px 6px 0; }
+  .btns button.on { border-color:#5b9dff; color:#5b9dff; background:#16233a; }
+  .c input { width:100%; box-sizing:border-box; margin-top:2px; padding:8px; border-radius:6px; border:1px solid #262b38; background:#0f141c; color:#e8eaf0; font-size:14px; }
+  .go { margin:0 14px 10px; } .go button { background:#5b9dff; color:#0f141c; border:0; border-radius:8px; padding:10px 14px; font-size:15px; font-weight:bold; margin-right:8px; }
+  .go button.g { background:#262b38; color:#e8eaf0; }
+  textarea { width:calc(100% - 28px); margin:0 14px; height:200px; background:#171b24; color:#e8eaf0; border:1px solid #262b38; border-radius:8px; font-size:13px; padding:8px; box-sizing:border-box; }
+  .lg span { margin-right:10px; font-size:12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Juno <i>Bot</i> · 자리 표시하기 (후보 B)</h1>
+  <div class="note">30분봉 차트 40개예요. 마지막 봉이 선이 겹친 자리에 <b>닿은 순간</b>이고, 그 뒤는 안 보여요(날짜·결과도 가렸어요). 제가 코드로 잡은 후보 방향이 아래에 적혀 있어요. <b>사용자라면 그 자리에서 어떻게 하실지</b> 눌러 주세요. 이유를 한 줄 적어 주시면 더 좋아요(예: "50선 위에 있어서 저항", "거래량 없음").</div>
+  <div class="note lg"><span style="color:#2fbf8f">■ 20선(4티어)</span><span style="color:#5b9dff">■ 50선(3티어)</span><span style="color:#d9d9d9">■ VWMA100(2티어)</span><span style="color:#ff5b5b">■ 200선(1티어)</span><span style="color:#d8b43c">■ 겹친 구간</span></div>
+  <div class="sum" id="sum"></div>
+  <div id="list"></div>
+  <div class="go"><button id="mk">결과 글자로 만들기</button><button class="g" id="rs">처음부터 다시</button></div>
+  <div class="note">"결과 글자로 만들기"를 누르면 아래 칸에 글자가 생겨요. 전체 선택해서 복사한 뒤 채팅에 붙여 주세요. 답이 안 된 자리는 빈칸으로 나와요. (이 글자엔 개인 정보가 없어요.)</div>
+  <textarea id="out" readonly></textarea>
+</div>
+<script src="setups_data.js"></script>
+<script>
+(function () {
+  var S = window.JUNO_SETUPS, KEY = 'junobot.label.v1', st = {}, OPTS = [['O', '이 방향으로 진입'], ['R', '반대로 진입'], ['X', '안 함'], ['M', '애매']];
+  try { st = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { st = {}; }
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} }
+  function $(id) { return document.getElementById(id); }
+  if (!S) { $('sum').innerHTML = '자료가 없어요.'; return; }
+  function count() { var n = 0, k; for (k in st) if (st[k] && st[k].a) n++; return n; }
+  function sum() { $('sum').innerHTML = '표시한 자리 <b>' + count() + '</b> / ' + S.n; }
+  function chart(cv, it) {
+    var dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight; cv.width = w * dpr; cv.height = h * dpr; var g = cv.getContext('2d'); g.scale(dpr, dpr);
+    var B = it.bars, n = B.length, i, lo = 1e12, hi = -1e12, PADR = 52, cw = (w - PADR) / n;
+    for (i = 0; i < n; i++) { if (B[i][2] < lo) lo = B[i][2]; if (B[i][1] > hi) hi = B[i][1]; }
+    var pad = (hi - lo) * 0.06; lo -= pad; hi += pad;
+    function y(p) { return h - 8 - (p - lo) / (hi - lo) * (h - 16); }
+    g.fillStyle = '#0f141c'; g.fillRect(0, 0, w, h);
+    g.font = '10px sans-serif'; g.fillStyle = '#8a90a0'; g.strokeStyle = '#1d2330'; g.lineWidth = 1;
+    for (i = 0; i <= 4; i++) { var pp = lo + (hi - lo) * i / 4, yy = y(pp); g.beginPath(); g.moveTo(0, yy); g.lineTo(w - PADR, yy); g.stroke(); g.fillText(Math.round(pp).toLocaleString(), w - PADR + 4, yy + 3); }
+    var za = n - 40; g.fillStyle = 'rgba(216,180,60,0.18)'; g.fillRect(za * cw, y(it.zhi), (n - za) * cw, Math.max(2, y(it.zlo) - y(it.zhi)));
+    var LN = [['s200', '#ff5b5b'], ['vw', '#d9d9d9'], ['s50', '#5b9dff'], ['s20', '#2fbf8f']], k;
+    for (k = 0; k < LN.length; k++) { var a = it[LN[k][0]], on = false; g.strokeStyle = LN[k][1]; g.lineWidth = 1.5; g.beginPath(); for (i = 0; i < n; i++) { if (a[i] == null || a[i] < lo || a[i] > hi) { on = false; continue; } if (!on) { g.moveTo((i + 0.5) * cw, y(a[i])); on = true; } else g.lineTo((i + 0.5) * cw, y(a[i])); } g.stroke(); }
+    var vmax = 0; for (i = 0; i < n; i++) if (B[i][4] > vmax) vmax = B[i][4];
+    for (i = 0; i < n; i++) {
+      var b = B[i], up = b[3] >= b[0], x = (i + 0.5) * cw; g.strokeStyle = g.fillStyle = up ? '#26a69a' : '#ef5350'; g.lineWidth = 1;
+      g.beginPath(); g.moveTo(x, y(b[1])); g.lineTo(x, y(b[2])); g.stroke();
+      var t = y(Math.max(b[0], b[3])), bh = Math.max(1, Math.abs(y(b[0]) - y(b[3]))); g.fillRect(x - cw * 0.35, t, cw * 0.7, bh);
+      g.globalAlpha = 0.35; var vh = vmax ? b[4] / vmax * 28 : 0; g.fillRect(x - cw * 0.35, h - vh, cw * 0.7, vh); g.globalAlpha = 1;
+    }
+    g.strokeStyle = '#8a90a0'; g.setLineDash && g.setLineDash([3, 3]); g.beginPath(); g.moveTo((n - 0.5) * cw, 0); g.lineTo((n - 0.5) * cw, h); g.stroke(); g.setLineDash && g.setLineDash([]);
+  }
+  var h = '', i, it;
+  for (i = 0; i < S.items.length; i++) { it = S.items[i];
+    h += '<div class="c" id="c' + it.id + '"><div class="h">#' + it.id + ' · ' + it.sym + ' <span>기계 후보: <b style="color:' + (it.side < 0 ? '#ff6b6b' : '#3fbf7f') + '">' + (it.side < 0 ? '숏 (위로 올라와 닿음)' : '롱 (아래로 내려와 닿음)') + '</b></span></div><canvas id="cv' + it.id + '"></canvas><div class="btns" id="b' + it.id + '"></div><input id="m' + it.id + '" placeholder="이유 (선택)" maxlength="80"></div>'; }
+  $('list').innerHTML = h;
+  function paintBtns(id) { var b = $('b' + id), cur = st[id] && st[id].a, s = '', k; for (k = 0; k < OPTS.length; k++) s += '<button data-a="' + OPTS[k][0] + '" class="' + (cur === OPTS[k][0] ? 'on' : '') + '">' + OPTS[k][1] + '</button>'; b.innerHTML = s; $('c' + id).className = 'c' + (cur ? ' done' : ''); }
+  function wire(id) {
+    paintBtns(id); var m = $('m' + id); m.value = (st[id] && st[id].m) || '';
+    $('b' + id).onclick = function (ev) { var a = ev.target && ev.target.getAttribute && ev.target.getAttribute('data-a'); if (!a) return; st[id] = st[id] || {}; st[id].a = st[id].a === a ? null : a; save(); paintBtns(id); sum(); };
+    m.onchange = m.onkeyup = function () { st[id] = st[id] || {}; st[id].m = m.value; save(); };
+  }
+  for (i = 0; i < S.items.length; i++) { wire(S.items[i].id); try { chart($('cv' + S.items[i].id), S.items[i]); } catch (e) { $('cv' + S.items[i].id).style.display = 'none'; } }
+  sum();
+  $('mk').onclick = function () { var L = [], k, s; for (k = 0; k < S.items.length; k++) { s = st[S.items[k].id] || {}; L.push('#' + S.items[k].id + ' ' + (s.a || '-') + (s.m ? ' ' + s.m.replace(/\n/g, ' ') : '')); } $('out').value = L.join('\n'); $('out').focus(); $('out').select(); try { document.execCommand('copy'); } catch (e) {} };
+  $('rs').onclick = function () { if (confirm('표시한 걸 모두 지울까요?')) { st = {}; save(); location.reload(); } };
+})();
+</script>
+</body>
+</html>
