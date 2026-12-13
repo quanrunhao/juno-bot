@@ -190,7 +190,7 @@ function run2(d, inst, R) {
     }
   }
   var n = trades.length, w = trades.filter(function (t) { return t.g > 0; }).length, ad = trades.filter(function (t) { return t.nAdd > 0; }).length;
-  return { n: n, win: n ? w / n : 0, pnl: pnl, dd: dd, adds: ad, avgM: n ? trades.reduce(function (a, t) { return a + t.m; }, 0) / n : 0, trades: trades };
+  return { n: n, win: n ? w / n : 0, pnl: pnl, dd: dd, adds: ad, avgM: n ? trades.reduce(function (a, t) { return a + t.m; }, 0) / n : 0, trades: trades, open: pos ? { side: pos.side, e0: pos.e0, avg: pos.avg, stop: pos.stop, s0: pos.s0, tgt: pos.tgt, m: pos.m, nAdd: pos.n - 1, t0: d.t[pos.i0], lv: pos.lv, lab: pos.lab, lev: lev } : null };
 }
 module.exports = { run2: run2, R2: R2 };
 if (require.main === module) {

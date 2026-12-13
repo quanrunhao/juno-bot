@@ -1,0 +1,32 @@
+name: 가상 매매 기록
+# 주문 없이(키 필요 없음) v1.0 규칙을 새 시세에 돌려 거래 기록을 남긴다. 매시 7분에 자동 실행, Actions 탭에서 "Run workflow" 로 직접 실행도 가능.
+on:
+  schedule:
+    - cron: '7 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: paper-record
+  cancel-in-progress: false
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: 기록 갱신
+        run: node tools/paper.js
+      - name: 저장
+        run: |
+          git config user.name "juno-bot"
+          git config user.email "juno-bot@users.noreply.github.com"
+          git add data/paper paper_data.js paper_data.json
+          git diff --cached --quiet && echo "바뀐 게 없어요" && exit 0
+          git commit -m "가상 매매 기록 갱신"
+          for i in 1 2 3 4 5; do git pull --rebase -q origin main && git push && break; sleep 5; done
