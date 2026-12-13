@@ -18,9 +18,11 @@ export function evaluate(w, cd) {
 }
 function fmt(x) { return x >= 1000 ? Math.round(x * 10) / 10 : Math.round(x * 1000) / 1000; }
 async function tg(env, text) {
-  if (!env.TG_TOKEN || !env.TG_CHAT) return false;
-  var r = await fetch('https://api.telegram.org/bot' + env.TG_TOKEN + '/sendMessage', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chat_id: env.TG_CHAT, text: text, disable_web_page_preview: true }) });
-  return r.ok;
+  if (!env.TG_TOKEN) return '변수 TG_TOKEN 을 못 읽었어요 (이름 철자·배포 여부 확인)';
+  if (!env.TG_CHAT) return '변수 TG_CHAT 을 못 읽었어요 (이름 철자·배포 여부 확인)';
+  var r = await fetch('https://api.telegram.org/bot' + env.TG_TOKEN + '/sendMessage', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chat_id: env.TG_CHAT, text: text, disable_web_page_preview: true }) }), j = {};
+  try { j = await r.json(); } catch (e) {}
+  return j.ok ? true : '텔레그램이 거절했어요: ' + (j.description || r.status) + (/Unauthorized|Not Found/i.test(j.description || '') ? ' → 토큰이 틀렸거나 앞부분(숫자:)이 빠졌어요' : /chat not found/i.test(j.description || '') ? ' → TG_CHAT 숫자가 틀렸거나 봇에게 먼저 말을 안 걸었어요' : '');
 }
 async function run(env, dry) {
   var out = { at: new Date().toISOString(), items: [] };
@@ -43,7 +45,7 @@ async function run(env, dry) {
     if (await env.KV.get(key)) { it.note = '닿음(이미 알림)'; continue; }
     await env.KV.put(key, '1', { expirationTtl: 86400 });
     var ok = await tg(env, '👀 닿는 중 (워커, 봉 마감 전 · 확정 아님)\n' + s + ' ' + (e.side < 0 ? '숏 (위로 올라와 닿음)' : '롱 (아래로 내려와 닿음)') + '\n지금 ' + fmt(cd.c) + ' · 겹친 구간 ' + fmt(w.zlo) + '~' + fmt(w.zhi) + ' · 티어 ' + w.tiers.split('').join('·') + '\n제안 손절 ' + fmt(e.stop) + (it.stale ? '\n(감시 자료가 한 봉 늦음, 참고만)' : '') + '\n자세히: ' + PAGE);
-    it.note = ok ? '알림 보냄' : '알림 실패(TG_TOKEN/TG_CHAT 확인)';
+    it.note = ok === true ? '알림 보냄' : '알림 실패: ' + ok;
   }
   return out;
 }
@@ -51,7 +53,7 @@ export default {
   async scheduled(ev, env, ctx) { ctx.waitUntil(run(env, false).catch(function (e) { console.log('실패', String(e)); })); },
   async fetch(req, env) {
     var u = new URL(req.url);
-    if (u.searchParams.get('test') === '1') { var ok = await tg(env, '✅ Juno Bot 워커 연결 확인: 이 메시지가 보이면 텔레그램 설정이 맞아요.'); return new Response(ok ? '텔레그램 보냄' : '실패: TG_TOKEN, TG_CHAT 확인', { status: ok ? 200 : 500 }); }
+    if (u.searchParams.get('test') === '1') { var ok = await tg(env, '✅ Juno Bot 워커 연결 확인: 이 메시지가 보이면 텔레그램 설정이 맞아요.'); return new Response(ok === true ? '텔레그램 보냄' : '실패: ' + ok, { status: ok === true ? 200 : 500 }); }
     try { return new Response(JSON.stringify(await run(env, true), null, 1), { headers: { 'Content-Type': 'application/json; charset=utf-8' } }); } catch (e) { return new Response('실패: ' + e, { status: 500 }); }
   }
 };
