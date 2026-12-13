@@ -1,0 +1,15 @@
+name: 데이터 출처 확인
+# 펀딩비·미결제약정·롱숏비율 같은 외부 데이터를 어디서 얼마나 과거까지 받을 수 있는지 확인(읽기만, 저장 없음). Actions 탭에서 "Run workflow".
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 출처 확인
+        run: python3 scripts/probe_data.py
