@@ -3,7 +3,7 @@
 var B = require('../mix.js'), bt = require('./backtest.js'), pb = require('./pullback_stats.js'), sym = process.argv[2] || 'BTC-USDT-SWAP';
 var G3 = require('../regime_eval.js').G3, d5 = bt.load(sym, '5m'), d15 = bt.load(sym, '15m'), T0 = d5.t[0];
 function cutFrom(d, t0) { var k = d.t.findIndex(function (x) { return x >= t0; }), o = {}; ['t', 'o', 'h', 'l', 'c', 'v'].forEach(function (c) { o[c] = d[c].slice(Math.max(0, k - 400)); }); return o; }   // 5분봉 기간(앞 400봉은 예열)에 맞춤
-var SETS = { '5분': d5, '15분': cutFrom(d15, T0), '30분': pb.resample(cutFrom(d15, T0), 30), '60분': pb.resample(cutFrom(d15, T0), 60) }, L = {}, D = {}, cm = B.defaults().common;
+var SETS = { '5분': d5, '15분': cutFrom(d15, T0), '30분': pb.resample(cutFrom(d15, T0), 30), '60분': pb.resample(cutFrom(d15, T0), 60), '4시간': pb.resample(cutFrom(d15, T0), 240) }, L = {}, D = {}, cm = B.defaults().common;
 Object.keys(SETS).forEach(function (k) {
   var d = SETS[k], lab = B.analyse(d, B.defaults()).labels, mins = (d.t[1] - d.t[0]) / 60, i0 = d.t.findIndex(function (x) { return x >= T0 + 86400 * 5; }), n = lab.length - i0, tr = 0, runs = [], s = i0, sh = {}, i;   // 5분봉 시작 5일은 예열로 제외
   for (i = i0; i < lab.length; i++) { sh[lab[i]] = (sh[lab[i]] || 0) + 1; if (i > i0 && lab[i] !== lab[i - 1]) { tr++; runs.push((i - s) * mins / 60); s = i; } }
@@ -18,4 +18,4 @@ function agree(k) {
   for (i = 0; i < d.t.length; i++) { j = i5[d.t[i] + step - 300]; if (j == null || d.t[i] < T0 + 86400 * 5) continue; var a = L[k][i], b = L['5분'][j]; n++; if (a === b) same++; if (G3[a] === G3[b]) s3++; if (G3[a] === '하락' || G3[b] === '하락') { dn++; if (G3[a] === G3[b]) dn3++; } }
   return k + ' vs 5분: 7개 장세 일치 ' + Math.round(same / n * 100) + '% · 하락/횡보/상승 일치 ' + Math.round(s3 / n * 100) + '% · 둘 중 하나가 하락일 때 둘 다 하락 ' + Math.round(dn3 / dn * 100) + '% (표본 ' + n + ')';
 }
-['15분', '30분', '60분'].forEach(function (k) { console.log(agree(k)); });
+['15분', '30분', '60분', '4시간'].forEach(function (k) { console.log(agree(k)); });
