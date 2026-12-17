@@ -12,7 +12,7 @@ function run(d, inst, R) {
   var L = { 1: sma(d.c, 200), 2: vwma(d.c, d.v, 100), 3: sma(d.c, 50), 4: sma(d.c, 20) }, kb = Math.max(2, Math.round(R.k * bph)), kt = Math.round(R.tgtH * bph), ch = Math.round(R.crashH * bph);
   var trades = [], pos = null, rest = 0, loss2 = 0, i, j, lastPanic = -1e9;
   function close(i, px, why) {
-    var not = R.base * lev, g = pos.side * (px / pos.e - 1) * not - not * R.fee; trades.push({ t0: d.t[pos.i0], t1: d.t[i], side: pos.side, e: pos.e, stop: pos.stop, tgt: pos.tgt, x: px, g: g, why: why, sc: pos.sc, tiers: pos.tiers, rr: pos.rr, lab: pos.lab });
+    var not = R.base * lev, g = pos.side * (px / pos.e - 1) * not - not * R.fee; trades.push({ t0: d.t[pos.i0], t1: d.t[i], side: pos.side, e: pos.e, stop: pos.stop, tgt: pos.tgt, x: px, g: g, why: why, sc: pos.sc, tiers: pos.tiers, rr: pos.rr, lab: pos.lab, fee: R.fee });   // fee = 왕복 수수료율(설정값 R.fee 그대로, 장세별 성적표 regime_eval.js 가 사용)
     if (g < 0) { loss2++; if (loss2 >= 2) { rest = i + 24 * bph; loss2 = 0; } } else loss2 = 0; pos = null;
   }
   function detect(i) {   // i번째 봉에서 자리에 닿았는지(조건 통과 시 {side,zlo,zhi,best,i}), 아니면 null
@@ -70,18 +70,35 @@ function run(d, inst, R) {
   return trades;
 }
 function sum(T) { var w = 0, l = 0, g = 0, n = T.length; T.forEach(function (t) { g += t.g; if (t.g > 0) w += t.g; else l -= t.g; }); return { n: n, g: g, pf: l ? w / l : 99, win: n ? T.filter(function (t) { return t.g > 0; }).length / n : 0 }; }
-module.exports = { run: run, DEF: DEF, sum: sum, sma: sma, vwma: vwma, WT: WT };
+// 장세별 성적표(별도 섹션): 거래 lab = 신호 봉(마감된 봉)의 장세, 봉별 장세는 B.analyse 라벨(앞쪽 봉만 잘라 다시 돌려도 같음 → tools/regime_causality.js)
+function regimeInput(perSym) {   // perSym: [{ d, trades }]  종목마다 하나
+  var RE = require('../regime_eval.js'), series = [], trades = [];
+  perSym.forEach(function (p, k) {
+    series.push({ t: p.d.t, c: p.d.c, lab: B.analyse(p.d, B.defaults()).labels });
+    p.trades.forEach(function (t) { trades.push({ side: t.side, e: t.e, x: t.x, fee: t.fee, lab: t.lab, t0: t.t0, t1: t.t1, why: t.why, s: k }); });
+  });
+  return { trades: trades, series: series, RE: RE };
+}
+module.exports = { run: run, DEF: DEF, sum: sum, sma: sma, vwma: vwma, WT: WT, regimeInput: regimeInput };
 if (require.main === module) {
-  var MIN = +(process.argv[2] || 30), D = {}; ['BTC-USDT-SWAP', 'ETH-USDT-SWAP'].forEach(function (s) { D[s] = pb.resample(bt.load(s, '15m'), MIN); });
+  var MIN = +(process.argv[2] || 30), D = {}, ARGS = process.argv.slice(3), REGA = ARGS.filter(function (x) { return x.indexOf('--regime') === 0; })[0], SYMS = (process.env.SYMS || 'BTC-USDT-SWAP,ETH-USDT-SWAP').split(',');
+  SYMS.forEach(function (s) { D[s] = MIN === 5 ? bt.load(s, '5m') : pb.resample(bt.load(s, '15m'), MIN); });   // 5분봉은 data/*_5m.csv 를 그대로 쓴다
   var VAR = [['A0 양방향·기본목표', {}], ['A1 장세 맞춰(sym)', { dir: 'sym' }], ['A2 롱은 급락 뒤만(crash)', { dir: 'crash' }], ['B  A1+손절 최소 0.5배', { dir: 'sym', minStopV: 0.5 }], ['C  A1+목표=가까운 선', { dir: 'sym', tgt: 'next' }],
     ['D  A1+20선 되찾으면 청산', { dir: 'sym', exit20: true }], ['E  A1+가까운선+20선청산', { dir: 'sym', tgt: 'next', exit20: true }], ['F  A1+1·2티어 포함', { dir: 'sym', needTier: 2 }], ['G  A1+장세반대 청산', { dir: 'sym', regimeExit: true }],
     ['H1 A1+200선 포함 자리만', { dir: 'sym', needTier: 1 }], ['H2 A1+20선 반대마감 ≤3/12봉', { dir: 'sym', maxWrong20: 3 }], ['H3 A1+효율비 ≥0.10(박스 제외)', { dir: 'sym', minER: 0.10 }], ['H4 A1+횡보 장세 제외', { dir: 'sym', noRange: true }], ['H5 A1+다음 봉 확인 후 진입', { dir: 'sym', confirm: true }],
     ['H6 A1+H1+H2+H3', { dir: 'sym', needTier: 1, maxWrong20: 3, minER: 0.10 }], ['H7 H6+다음 봉 확인', { dir: 'sym', needTier: 1, maxWrong20: 3, minER: 0.10, confirm: true }]];
   console.log(MIN + '분봉 · BTC+ETH 2년 (합계 $, PF) · 앞 1.5년 / 최근 6개월 · 롱 / 숏');
-  VAR.forEach(function (v) {
+  if (REGA !== '--regime-only') VAR.forEach(function (v) {
     var T = []; Object.keys(D).forEach(function (s) { run(D[s], s, v[1]).forEach(function (t) { T.push(t); }); });
     var a = sum(T), f = sum(T.filter(function (t) { return t.t0 < SPLIT; })), z = sum(T.filter(function (t) { return t.t0 >= SPLIT; })), lg = sum(T.filter(function (t) { return t.side > 0; })), sh = sum(T.filter(function (t) { return t.side < 0; })), by = {};
     T.forEach(function (t) { by[t.why] = (by[t.why] || 0) + 1; });
     console.log(v[0].padEnd(26), String(a.n).padStart(4) + '회', ('승률 ' + Math.round(a.win * 100) + '%').padEnd(7), ('$' + a.g.toFixed(0)).padStart(6), 'PF', a.pf.toFixed(2), '| 앞', f.g.toFixed(0).padStart(5), '뒤', z.g.toFixed(0).padStart(5), '| 롱', lg.n + '회 ' + lg.g.toFixed(0), '숏', sh.n + '회 ' + sh.g.toFixed(0), JSON.stringify(by));
   });
+  if (REGA) {   // 장세별 성적표 (기존 출력 뒤에 별도 섹션으로만 추가). --regime=A1 처럼 변형 이름 앞부분을 주면 그 변형, 없으면 A0
+    var want = (REGA.split('=')[1] || 'A0'), vv = VAR.filter(function (v) { return v[0].indexOf(want) === 0; })[0] || VAR[0], per = [], md = +(process.env.MODE || 7);
+    Object.keys(D).forEach(function (s) { per.push({ d: D[s], trades: run(D[s], s, vv[1]) }); });
+    var inp = regimeInput(per), res = inp.RE.evaluate({ trades: inp.trades, series: inp.series, mode: md, win: +(process.env.WIN || 12) });
+    console.log('\n===== 장세별 성적표 · ' + vv[0].trim() + ' · ' + MIN + '분봉 · ' + Object.keys(D).join('+') + ' · 수수료 ' + (DEF.fee * 100).toFixed(2) + '%(설정값) · 진입 장세 = 신호 봉 마감 시점 =====');
+    console.log(inp.RE.text(res));
+  }
 }

@@ -14,6 +14,10 @@
   .sum b { font-size:18px; } .up { color:#3fbf7f; } .dn { color:#ff6b6b; }
   .tabs { margin:0 14px 10px; } .tabs button { background:#171b24; color:#e8eaf0; border:1px solid #262b38; border-radius:6px; padding:6px 10px; font-size:14px; margin-right:6px; }
   .tabs button.on { border-color:#5b9dff; color:#5b9dff; }
+  .reg { margin:0 14px 10px; padding:10px 12px; border-radius:10px; background:#171b24; font-size:13px; }
+  .reg h2 { font-size:14px; margin:0 0 4px; } .reg .sc { overflow-x:auto; -webkit-overflow-scrolling:touch; }
+  .reg table { border-collapse:collapse; white-space:nowrap; } .reg th { color:#8a90a0; font-weight:normal; text-align:right; padding:2px 6px; } .reg td { text-align:right; padding:2px 6px; border-top:1px solid #262b38; }
+  .reg th:first-child, .reg td:first-child { text-align:left; } .reg tr.low td { color:#8a90a0; } .reg .tg button { background:#0f141c; color:#e8eaf0; border:1px solid #262b38; border-radius:6px; padding:3px 8px; font-size:12px; margin-right:6px; } .reg .tg button.on { border-color:#5b9dff; color:#5b9dff; }
   .t { margin:0 14px 8px; padding:10px 12px; border-radius:10px; background:#171b24; border-left:5px solid #8a90a0; font-size:14px; }
   .t.w { border-left-color:#3fbf7f; } .t.l { border-left-color:#ff6b6b; }
   .t .h { font-size:15px; } .t .h span { float:right; font-weight:bold; }
@@ -28,9 +32,11 @@
   <div class="note">※ 과거 데이터로 규칙을 돌려 본 <b>백테스트</b>예요. 실제 주문이 아니고, 수수료(왕복 0.07%)와 펀딩비는 반영했지만 슬리피지는 빠졌어요. 규칙을 고른 기간과 겹쳐서 실제보다 좋게 나왔을 수 있어요.</div>
   <div class="tabs" id="tabs"></div>
   <div class="sum" id="sum"></div>
+  <div class="reg" id="reg"></div>
   <div id="list"></div>
 </div>
-<script src="trades_data.js?v=1797137629988"></script>
+<script src="regime_eval.js?v=1"></script>
+<script src="trades_data.js?v=1797512560417"></script>
 <script>
 (function () {
   var T = window.JUNO_TRADES, cur = 'ALL', names = { 'BTC-USDT-SWAP': 'BTC', 'ETH-USDT-SWAP': 'ETH', 'QQQUSDT': 'QQQ', 'SOXXUSDT': 'SOXX' };
@@ -93,6 +99,32 @@
     ctx.strokeStyle = R.g > 0 ? '#3fbf7f' : '#ff6b6b'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x0, Y(R.e)); ctx.lineTo(x1, Y(R.x)); ctx.stroke();
     ctx.fillStyle = R.g > 0 ? '#3fbf7f' : '#ff6b6b'; ctx.beginPath(); ctx.arc(x1, Y(R.x), 4, 0, 7); ctx.fill();
   }
+  // ---- 장세별 성적표 (regime_eval.js): 진입 당시 장세별로 나눠 본다. 장세 라벨은 마감된 봉 기준(미래 참조 없음).
+  var regMode = 7;
+  function f2(v, d) { return v == null ? '-' : v === Infinity ? 'inf' : v.toFixed(d == null ? 2 : d); }
+  function regime() {
+    var box = document.getElementById('reg'), k, i, series = [], trs = [], res, h, r, bars, labs, lb, KEYS = window.RegimeEval ? window.RegimeEval.KEYS : [];
+    if (!window.RegimeEval || !T.from) { box.style.display = 'none'; return; }
+    for (k in T.syms) {
+      if (cur !== 'ALL' && cur !== k) continue;
+      bars = T.syms[k].bars; labs = T.syms[k].labs; if (!bars || !labs) continue;
+      var S = { t: [], c: [], lab: [] }; for (i = 0; i < bars.length; i++) { S.t.push(bars[i][0]); S.c.push(bars[i][4]); S.lab.push(KEYS[labs[i]] || 'none'); }
+      series.push(S);
+      T.syms[k].trades.forEach(function (t) { if (t.lab) trs.push({ side: t.sd, e: t.e, x: t.x, fee: t.fee, lab: t.lab, t0: t.t0, t1: t.t1, why: t.why, rt: t.rt, s: series.length - 1 }); });
+    }
+    if (!trs.length) { box.style.display = 'none'; return; }
+    box.style.display = '';
+    res = window.RegimeEval.evaluate({ trades: trs, series: series, mode: regMode, win: 12, from: T.from });
+    h = '<h2>장세별 성적표 <span style="color:#8a90a0;font-weight:normal">(진입 당시 장세 기준)</span></h2><div class="tg"><button class="' + (regMode === 7 ? 'on' : '') + '" data-m="7">7개 장세</button><button class="' + (regMode === 3 ? 'on' : '') + '" data-m="3">하락·횡보·상승</button></div>' +
+      '<div class="sc"><table><tr><th>장세</th><th>거래</th><th>상태</th><th>전략%</th><th>벤치%</th><th>Alpha%</th><th>PF</th><th>MDD%</th><th>수수료비중%</th><th>휩쏘%</th><th>MDD비율</th></tr>';
+    for (i = 0; i < res.rows.length; i++) {
+      r = res.rows[i];
+      h += '<tr class="' + (r.status === 'OK' ? '' : 'low') + '"><td>' + r.name + '</td><td>' + r.n + '</td><td>' + (r.status === 'OK' ? 'OK' : '표본부족') + '</td><td class="' + (r.ret >= 0 ? 'up' : 'dn') + '">' + f2(r.ret) + '</td><td>' + f2(r.bench) + '</td><td class="' + (r.alpha >= 0 ? 'up' : 'dn') + '">' + f2(r.alpha) + '</td><td>' + f2(r.pf) + '</td><td>' + f2(r.mdd) + '</td><td>' + f2(r.feeDrag) + '</td><td>' + f2(r.whipsaw, 1) + '</td><td>' + f2(r.mddRatio) + '</td></tr>';
+    }
+    h += '</table></div><div style="margin-top:6px;color:#8a90a0">장세 전환 ' + res.transition.count + '번 · 전환 직전 ' + res.transition.win + '봉 안에 손실로 끝난 거래 ' + res.transition.trades + '건 · 평균 손실률 ' + f2(res.transition.avgLoss) + '%<br>※ 거래 30건 미만은 \'표본부족\'(참고만). 벤치마크: 하락 장세=가만히 숏, 횡보=0, 상승 장세=가만히 롱(종목 평균). MDD비율 0.5 이하면 가만히 롱보다 낙폭이 절반 이하. 전략%는 수수료·펀딩 뺀 거래 수익률을 복리로 이은 값.</div>';
+    box.innerHTML = h;
+    var bs = box.getElementsByTagName('button'), j; for (j = 0; j < bs.length; j++) bs[j].onclick = function () { regMode = +this.getAttribute('data-m'); regime(); };
+  }
   function draw() {
     var r = rows(), tot = 0, w = 0, i, h = '', R, rr, o;
     for (i = 0; i < r.length; i++) { tot += r[i].t.g; if (r[i].t.g > 0) w++; }
@@ -107,6 +139,7 @@
         '<tr><td>청산</td><td>' + ts(R.t1) + ' · ' + px(R.x) + ' · ' + R.why + ' (' + hours(R.t0, R.t1) + ' 보유)</td></tr>' +
         '<tr><td>증거금 · 레버리지</td><td>' + R.m + '달러 · ' + o.lev + '배' + (R.add ? ' · 추가매수 있음' : '') + '</td></tr></table><canvas id="c' + i + '"></canvas></div>';
     }
+    regime();
     document.getElementById('list').innerHTML = h || '<div class="note">기록이 없어요</div>';
     for (i = 0; i < r.length; i++) { var cv = document.getElementById('c' + i); if (!cv) continue; try { if (!T.syms[r[i].k].bars) throw new Error('nobars'); chart(cv, r[i]); } catch (e) { cv.style.display = 'none'; if (i === 0) document.getElementById('sum').innerHTML += '<div class="note">차트 데이터가 아직 안 왔어요. 페이지를 완전히 새로고침해 주세요.</div>'; } }
   }
