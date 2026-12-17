@@ -25,7 +25,7 @@
   function family(g) { return FAM[g] || FAM[G3[g]] || 'range'; }
 
   function evaluate(o) {
-    var mode = o.mode === 3 ? 3 : 7, minN = o.minTrades || 30, win = o.win || 12, series = o.series || [], from = o.from || 0;
+    var mode = o.mode === 3 ? 3 : 7, minN = o.minTrades || 30, win = o.win || 12, series = o.series || [], from = o.from || 0, to = o.to || Infinity;
     var names = mode === 3 ? ['하락', '횡보', '상승'] : KEYS, rows = [], gi, i, k;
     var T = (o.trades || []).map(function (t) { return { t: t, r: tradeRet(t), g: group(t.lab, mode) }; });
 
@@ -36,7 +36,7 @@
       var bc = [], bs = [], bm = [];                      // 종목별 벤치마크 → 평균
       if (fam !== 'range') for (k = 0; k < series.length; k++) {
         var S = series[k], br = [], sgn = fam === 'down' ? -1 : 1;
-        for (i = 1; i < S.c.length; i++) if (S.t[i] >= from && group(S.lab[i - 1], mode) === g) br.push(sgn * (S.c[i] / S.c[i - 1] - 1));
+        for (i = 1; i < S.c.length; i++) if (S.t[i] >= from && S.t[i] < to && group(S.lab[i - 1], mode) === g) br.push(sgn * (S.c[i] / S.c[i - 1] - 1));
         bc.push(compound(br)); bs.push(simple(br)); bm.push(fam === 'up' ? mdd(br) : 0);
       }
       var strat = compound(rets), bench = bc.length ? avg(bc) : 0, benchM = bm.length ? avg(bm) : 0, sm = mdd(rets);
@@ -56,7 +56,7 @@
     for (k = 0; k < series.length; k++) {
       var Sx = series[k], inK = T.filter(function (x) { return (x.t.s || 0) === k && x.r < 0; });
       for (i = 1; i < Sx.lab.length; i++) {
-        if (Sx.lab[i] === Sx.lab[i - 1] || Sx.t[i] < from) continue;
+        if (Sx.lab[i] === Sx.lab[i - 1] || Sx.t[i] < from || Sx.t[i] >= to) continue;
         nTr++;
         var lo = Sx.t[Math.max(0, i - win)], hi = Sx.t[i];
         inK.forEach(function (x) { if (x.t.t1 >= lo && x.t.t1 <= hi && seen.indexOf(x) < 0) seen.push(x); });

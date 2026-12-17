@@ -97,8 +97,11 @@ if (require.main === module) {
   if (REGA) {   // 장세별 성적표 (기존 출력 뒤에 별도 섹션으로만 추가). --regime=A1 처럼 변형 이름 앞부분을 주면 그 변형, 없으면 A0
     var want = (REGA.split('=')[1] || 'A0'), vv = VAR.filter(function (v) { return v[0].indexOf(want) === 0; })[0] || VAR[0], per = [], md = +(process.env.MODE || 7);
     Object.keys(D).forEach(function (s) { per.push({ d: D[s], trades: run(D[s], s, vv[1]) }); });
-    var inp = regimeInput(per), res = inp.RE.evaluate({ trades: inp.trades, series: inp.series, mode: md, win: +(process.env.WIN || 12) });
-    console.log('\n===== 장세별 성적표 · ' + vv[0].trim() + ' · ' + MIN + '분봉 · ' + Object.keys(D).join('+') + ' · 수수료 ' + (DEF.fee * 100).toFixed(2) + '%(설정값) · 진입 장세 = 신호 봉 마감 시점 =====');
-    console.log(inp.RE.text(res));
+    var inp = regimeInput(per), PER = ARGS.indexOf('--split') >= 0 ? [['앞 1.5년', 0, SPLIT], ['최근 6개월', SPLIT, Infinity]] : [['전체', 0, Infinity]];   // --split: 2026-06-13 기준 앞/뒤 따로(규칙·엔진을 맞춘 구간과 아닌 구간 구분)
+    PER.forEach(function (pr) {
+      var res = inp.RE.evaluate({ trades: inp.trades.filter(function (t) { return t.t0 >= pr[1] && t.t0 < pr[2]; }), series: inp.series, mode: md, win: +(process.env.WIN || 12), from: pr[1], to: pr[2] });
+      console.log('\n===== 장세별 성적표 · ' + pr[0] + ' · ' + vv[0].trim() + ' · ' + MIN + '분봉 · ' + Object.keys(D).join('+') + ' · 수수료 ' + (DEF.fee * 100).toFixed(2) + '%(설정값) · 진입 장세 = 신호 봉 마감 시점 =====');
+      console.log(inp.RE.text(res));
+    });
   }
 }
