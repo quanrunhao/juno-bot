@@ -52,6 +52,7 @@ function report(title, runFn, bar, variants) {   // bar = 분봉(기본 60), var
     PER.forEach(function (p) {
       console.log('== ' + p[0]); console.log('  전체  ' + f(T.filter(p[1])));
       if (T.length && T[0].grossUsd != null) { var Z = T.filter(p[1]); console.log('  비용 전 총손익 $' + Z.reduce(function (x, t) { return x + t.grossUsd; }, 0).toFixed(1) + ' → 수수료 −$' + Z.reduce(function (x, t) { return x + t.feeUsd; }, 0).toFixed(1) + (T[0].slipUsd != null ? ' · 슬리피지 −$' + Z.reduce(function (x, t) { return x + t.slipUsd; }, 0).toFixed(1) : '') + ' · 펀딩 ' + (Z.reduce(function (x, t) { return x + t.fundUsd; }, 0) >= 0 ? '−$' : '+$') + Math.abs(Z.reduce(function (x, t) { return x + t.fundUsd; }, 0)).toFixed(1) + ' = 실제 $' + sum(Z).toFixed(1)); } console.log('  롱    ' + f(L.filter(p[1]))); console.log('  숏    ' + f(S.filter(p[1])));
+      var why = {}; T.filter(p[1]).forEach(function (t) { why[t.why] = (why[t.why] || 0) + 1; }); console.log('  청산 사유 ' + JSON.stringify(why));
       var X = T.filter(p[1]).sort(function (a, b) { return b.g - a.g; }); console.log('  상위 N 제외: ' + [1, 2, 3].map(function (k) { return k + '개 → $' + sum(X.slice(k)).toFixed(0) + ' PF ' + pf(X.slice(k)).toFixed(2); }).join(' · '));
     });
   });

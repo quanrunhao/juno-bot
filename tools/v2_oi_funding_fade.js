@@ -12,13 +12,15 @@ function oiSeries(inst, d) {   // 봉마다 OI(코인 수량): 봉 시작 ~ +45�
   for (i = 0; i < d.t.length; i++) { while (k + 1 < L.length && L[k + 1][0] <= d.t[i] + 2700) k++; if (L[k][0] <= d.t[i] + 2700 && L[k][0] >= d.t[i]) out[i] = L[k][1]; }
   return out;
 }
+function cleanOiSeries(oi) {   // 이상 표본 제거: 직전 24봉 OI 중앙값의 절반 미만이거나 2배 초과인 값(1시간에 OI가 절반이 되거나 2배가 되는 일은 자료 오류)을 없앤다
+  var clean = oi.slice(), removed = 0, i, q, w, med, x2;
+  for (i = 0; i < oi.length; i++) { if (oi[i] == null) continue; w = []; for (q = Math.max(0, i - 24); q < i; q++) if (clean[q] != null) w.push(clean[q]); if (w.length < 6) continue; w.sort(function (a, b) { return a - b; }); med = w[w.length >> 1]; x2 = oi[i] / med; if (x2 < 0.5 || x2 > 2) { clean[i] = null; removed++; } }
+  return { oi: clean, removed: removed };
+}
 function run(d, inst, O) {
   O = O || {};   // O: { shortOnly, fundGe(펀딩 ≥ 기준, 기본은 > 기준), oiX(OI 변화 기준 %), cleanOi(OI 이상 표본 제거) } — 후보 4b 용, 없으면 후보 4 명세 그대로
   var N = d.c.length, lev = R2.lev[inst] || 2, atr = B.atr(d, P.atr), oi = oiSeries(inst, d), oiX = O.oiX != null ? O.oiX : P.oiX, fundEps = O.fundGe ? 1e-9 : 0, removed = 0, FL = DV.fundingList(inst), T = [], pos = null, pend = null, fk = 0, i, q, S = STAT[inst] = { bars: 0, fund: 0, oi10: 0, oiDown: 0, brk: 0, sig: 0 };
-  if (O.cleanOi) {   // 이상 표본 제거: 직전 24봉 OI 중앙값의 절반 미만이거나 2배 초과인 값(1시간에 OI가 절반이 되거나 2배가 되는 일은 자료 오류)을 없앤다
-    var clean = oi.slice(), w, med, x2; for (i = 0; i < N; i++) { if (oi[i] == null) continue; w = []; for (q = Math.max(0, i - 24); q < i; q++) if (clean[q] != null) w.push(clean[q]); if (w.length < 6) continue; w.sort(function (a, b) { return a - b; }); med = w[w.length >> 1]; x2 = oi[i] / med; if (x2 < 0.5 || x2 > 2) { clean[i] = null; removed++; } }
-    oi = clean;
-  }
+  if (O.cleanOi) { var cl = cleanOiSeries(oi); oi = cl.oi; removed = cl.removed; }   // 이상 표본 제거
   S.removed = removed;
   var chg = oi.map(function (x, k) { return k >= P.h24 && x != null && oi[k - P.h24] ? (x / oi[k - P.h24] - 1) * 100 : null; });
   function close(k, px, why, tEx) {
@@ -49,7 +51,7 @@ function run(d, inst, O) {
   }
   return T;
 }
-module.exports = { run: run, P: P, STAT: STAT };
+module.exports = { run: run, P: P, STAT: STAT, oiSeries: oiSeries, cleanOiSeries: cleanOiSeries };
 if (require.main === module) {
   var mode = process.argv[2];
   if (mode === '4b') V.report('v2 후보 4b (숏 전용, 펀딩 ≥0.01%·OI ≥+3%, 이상 표본 제거)', run, 60, [['4b 명세', { shortOnly: true, fundGe: true, oiX: 3, cleanOi: true }]]);
