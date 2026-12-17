@@ -35,6 +35,7 @@ var R2 = {
   slipAll: 0, slipStop: 0,   // 슬리피지(명목 대비 편도): slipAll=모든 체결(진입·청산) 불리하게, slipStop=손절 청산만 추가
   dry: null,           // {side:-1, h:6, base:48, max:1, mul?}: 그 방향 진입 때 최근 h시간 거래량/앞 base시간 평균이 max 넘으면 진입 금지(mul이 있으면 크기 mul배)
   restAny: 0,          // (대조용) 어떤 청산이든 청산 뒤 이 시간 동안 새 진입 안 함
+  oppExit: null,       // 장세반대 청산을 일으키는 장세 이름 목록(예 ['up','upOne']). null이면 allow 가 반대 방향인 장세 = 진입 허용 장세와 연동(기존 동작)
   conf: 1,             // 장세가 반대로 나온 봉이 연속 conf개면 청산
   be: 0, trail: null,  // be: 최대이익이 이 % 넘으면 손절을 본전으로 / trail: [시작%, 돌려줄 비율]
   keepWin: 0,          // 최대이익이 이 % 넘은 거래는 장세 반대로 자르지 않음(손절·목표·추적으로만)
@@ -112,7 +113,7 @@ function run2(d, inst, R) {
       }
       if (pos.half && R.half.ma) { var hm = lvl(R.half.ma); if (hm && hm[i] != null && (pos.side < 0 ? d.c[i] > hm[i] : d.c[i] < hm[i])) { close(i, d.c[i], '20선돌파'); continue; } }
       if (pos.side > 0 ? d.h[i] >= pos.tgt : d.l[i] <= pos.tgt) { close(i, pos.tgt, '목표'); continue; }
-      pos.opp = (pos.exitSet ? pos.exitSet.indexOf(lab) >= 0 : pos.bounce ? R.bounceExit.indexOf(lab) >= 0 : (R.allow[lab] !== undefined && R.allow[lab] === -pos.side)) ? pos.opp + 1 : 0;
+      pos.opp = (pos.exitSet ? pos.exitSet.indexOf(lab) >= 0 : pos.bounce ? R.bounceExit.indexOf(lab) >= 0 : (R.oppExit ? R.oppExit.indexOf(lab) >= 0 : R.allow[lab] !== undefined && R.allow[lab] === -pos.side)) ? pos.opp + 1 : 0;
       if (R.regimeExit && pos.opp >= R.conf && !(R.keepWin && pos.mfe >= R.keepWin)) { close(i, d.c[i], '장세반대'); continue; }
       if ((i - pos.i0) / bph >= R.maxH) { close(i, d.c[i], '시간'); continue; }
       continue;
