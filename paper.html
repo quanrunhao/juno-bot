@@ -17,6 +17,10 @@
   .t .h { font-size:15px; } .t .h span { float:right; font-weight:bold; }
   .t table { border-collapse:collapse; margin-top:4px; width:100%; } .t td { padding:1px 0; color:#8a90a0; } .t td + td { color:#e8eaf0; text-align:right; }
   .tag { display:inline-block; font-size:12px; padding:0 6px; border-radius:4px; background:#262b38; color:#c9a227; margin-left:6px; }
+  .reg { margin:0 14px 10px; padding:10px 12px; border-radius:10px; background:#171b24; font-size:13px; }
+  .reg h2 { font-size:14px; margin:0 0 4px; color:#e8eaf0; } .reg .sc { overflow-x:auto; -webkit-overflow-scrolling:touch; }
+  .reg table { border-collapse:collapse; white-space:nowrap; } .reg th { color:#8a90a0; font-weight:normal; text-align:right; padding:2px 6px; } .reg td { text-align:right; padding:2px 6px; border-top:1px solid #262b38; }
+  .reg th:first-child, .reg td:first-child { text-align:left; } .reg tr.low td { color:#8a90a0; } .reg .tg button { background:#0f141c; color:#e8eaf0; border:1px solid #262b38; border-radius:6px; padding:3px 8px; font-size:12px; margin-right:6px; } .reg .tg button.on { border-color:#5b9dff; color:#5b9dff; }
   h2 { font-size:14px; margin:14px 14px 6px; color:#8a90a0; font-weight:normal; }
 </style>
 </head>
@@ -26,10 +30,12 @@
   <div class="note" id="rule"></div>
   <div class="note">※ <b>주문을 내지 않는</b> 가상 기록이에요. 공개 시세로 같은 규칙을 새 구간에 돌려 적는 거라, 과거 데이터에 맞춘 규칙이 <b>처음 보는 시장</b>에서도 통하는지 보려는 용도예요. 마감된 1시간봉 기준이라 최대 1~2시간 늦게 반영돼요. 수수료(왕복 0.07%)·펀딩비 반영, 슬리피지는 빠졌어요.</div>
   <div class="sum" id="sum"></div>
+  <div class="reg" id="reg"></div>
   <h2>진행 중</h2><div id="open"></div>
   <h2>끝난 거래 (최근 순)</h2><div id="list"></div>
   <div class="note" id="foot"></div>
 </div>
+<script src="regime_eval.js?v=1"></script>
 <script>document.write('<script src="paper_data.js?v=' + new Date().getTime() + '"><\/script>');</script>
 <script>
 (function () {
@@ -61,6 +67,29 @@
       + '<tr><td>진입</td><td>' + kst(t.t0) + ' · ' + px(t.e) + '</td></tr><tr><td>손절/목표</td><td>' + px(t.stop) + (t.s0 !== t.stop ? ' (처음 ' + px(t.s0) + ')' : '') + ' / ' + px(t.tg) + '</td></tr>'
       + '<tr><td>청산</td><td>' + kst(t.t1) + ' · ' + px(t.x) + '</td></tr><tr><td>증거금</td><td>' + t.m + '$' + (t.add ? ' (추가매수 있음)' : '') + '</td></tr></table></div>'; }
   $('list').innerHTML = h || '<div class="note">아직 끝난 거래가 없어요. 규칙이 하락 원웨이 장세에서만 숏을 잡기 때문에, 하락장이 없으면 오랫동안 거래가 없는 게 정상이에요.</div>';
+  // ---- 성적표: 백테스트(trades.html)와 같은 기준 — 증거금 기본 25$(OI 크기 0.5/1/1.5)·수수료·펀딩 반영 실제 손익, 진입 당시 장세별(regime_eval.js)
+  var regMode = 7;
+  function f2(v, d) { return v == null ? '-' : v === Infinity ? 'inf' : v.toFixed(d == null ? 2 : d); }
+  function mddOf(a) { var s = a.slice().sort(function (x, y) { return x.t1 - y.t1; }), e = 0, pk = 0, w = 0, j; for (j = 0; j < s.length; j++) { e += s[j].g; if (e > pk) pk = e; if (pk - e > w) w = pk - e; } return w; }
+  function regime() {
+    var box = $('reg'), series = [], trs = [], KEYS = window.RegimeEval ? window.RegimeEval.KEYS : [], key, j, res, h, r, g = 0, wn = 0, ls = 0, n = 0;
+    for (key in D.syms) {
+      var S = D.syms[key]; if (!S.series) continue;
+      var Q = { t: S.series.t, c: S.series.c, lab: [] }; for (j = 0; j < S.series.labs.length; j++) Q.lab.push(KEYS[S.series.labs[j]] || 'none');
+      series.push(Q);
+      for (j = 0; j < S.trades.length; j++) { var t = S.trades[j]; if (t.lab) trs.push({ side: t.sd, e: t.e, x: t.x, fee: t.fee, lab: t.lab, t0: t.t0, t1: t.t1, why: t.why, rt: t.rt, s: series.length - 1 }); }
+    }
+    for (j = 0; j < all.length; j++) { n++; if (all[j].g > 0) { wn += all[j].g; } else { ls -= all[j].g; } }
+    var head = '<h2>성적표 <span style="color:#8a90a0;font-weight:normal">(기록 시작 후 새 구간)</span></h2><div>거래 ' + n + '회 · 실제 손익 ' + money(tot) + ' · 거래당 평균 ' + (n ? money(tot / n) : '-') + ' · PF ' + (ls > 0 ? f2(wn / ls) : (wn > 0 ? 'inf' : '-')) + ' · 승률 ' + (n ? Math.round(win / n * 100) + '%' : '-') + ' · MDD ' + f2(mddOf(all), 1) + '$</div>' +
+      '<div style="color:#8a90a0;margin-top:2px">비교 기준(백테스트 2년): 332회 +$319 · 거래당 +$0.96 · PF 1.63 · 승률 39% · MDD $72</div>';
+    if (!window.RegimeEval || !trs.length) { box.innerHTML = head + '<div style="color:#8a90a0;margin-top:4px">끝난 거래가 쌓이면 장세별 표가 여기에 나타나요(거래 30건 미만은 \'표본부족\').</div>'; return; }
+    res = window.RegimeEval.evaluate({ trades: trs, series: series, mode: regMode, win: 12, from: D.start });
+    h = head + '<div class="tg" style="margin-top:6px"><button class="' + (regMode === 7 ? 'on' : '') + '" data-m="7">7개 장세</button><button class="' + (regMode === 3 ? 'on' : '') + '" data-m="3">하락·횡보·상승</button></div><div class="sc"><table><tr><th>장세</th><th>거래</th><th>상태</th><th>전략%</th><th>벤치%</th><th>Alpha%</th><th>PF</th><th>MDD%</th><th>수수료비중%</th><th>휩쏘%</th></tr>';
+    for (j = 0; j < res.rows.length; j++) { r = res.rows[j]; h += '<tr class="' + (r.status === 'OK' ? '' : 'low') + '"><td>' + r.name + '</td><td>' + r.n + '</td><td>' + (r.status === 'OK' ? 'OK' : '표본부족') + '</td><td>' + f2(r.ret) + '</td><td>' + f2(r.bench) + '</td><td>' + f2(r.alpha) + '</td><td>' + f2(r.pf) + '</td><td>' + f2(r.mdd) + '</td><td>' + f2(r.feeDrag) + '</td><td>' + f2(r.whipsaw, 1) + '</td></tr>'; }
+    box.innerHTML = h + '</table></div><div style="margin-top:6px;color:#8a90a0">장세 전환 ' + res.transition.count + '번 · 전환 직전 ' + res.transition.win + '봉 안 손실 청산 ' + res.transition.trades + '건 · 평균 손실률 ' + f2(res.transition.avgLoss) + '%<br>전략%·벤치%는 명목 대비 거래 수익률 복리(실제 증거금 손익과 다름). 벤치마크: 하락 장세=가만히 숏, 상승 장세=가만히 롱(종목 평균).</div>';
+    var bs = box.getElementsByTagName('button'), q; for (q = 0; q < bs.length; q++) bs[q].onclick = function () { regMode = +this.getAttribute('data-m'); regime(); };
+  }
+  regime();
   $('foot').innerHTML = '마지막 갱신 ' + kst(D.updated) + ' · 마지막 반영 봉 ' + kst(D.syms.BTC ? D.syms.BTC.lastBar - 3600 : D.updated);
 })();
 </script>

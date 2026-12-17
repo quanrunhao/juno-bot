@@ -8,6 +8,7 @@ var TMP = path.join(os.tmpdir(), 'junopaper_derivs');
 fs.mkdirSync(PD, { recursive: true }); fs.mkdirSync(TMP, { recursive: true });
 process.env.DERIVS_DIR = TMP;   // derivs.js 가 불러오기 전에 지정(기존 파일 + 새로 받은 행을 합친 임시 폴더)
 var bt = require('./backtest.js'), run = require('./backtest2.js'), pb = require('./pullback_stats.js'), V1 = require('./rule_v1.js');
+var B = require('../mix.js');   // 장세별 성적표용 봉별 장세(마감된 봉 기준)
 
 async function get(p, params) {
   var url = BASE + p + '?' + new URLSearchParams(params).toString(), err = '';
@@ -57,11 +58,12 @@ function series(inst) {   // 기존 15분봉 + 새로 받은 봉 → 1시간봉
   INSTS.forEach(function (inst) {
     var S = series(inst), r = run.run2(S.d, inst, V1.rule()), rs = run.run2(S.d, inst, V1.rule(null, true)), key = inst.slice(0, 3), shT = {}, lastBar = S.d.t[S.d.t.length - 1] + 3600, lastC = S.d15.c[S.d15.c.length - 1];
     rs.trades.forEach(function (t) { shT[t.t0] = 1; });
-    var trades = r.trades.filter(function (t) { return t.t0 >= START; }).map(function (t) { return { t0: t.t0, t1: t.t1, e: +t.e0.toFixed(2), s0: +t.s0.toFixed(2), stop: +t.stop.toFixed(2), tg: +t.tgt.toFixed(2), x: +t.px.toFixed(2), m: +t.m.toFixed(1), g: +t.g.toFixed(2), why: t.why, add: t.nAdd, dry: shT[t.t0] ? 0 : 1 }; });
+    var trades = r.trades.filter(function (t) { return t.t0 >= START; }).map(function (t) { return { t0: t.t0, t1: t.t1, e: +t.e0.toFixed(2), s0: +t.s0.toFixed(2), stop: +t.stop.toFixed(2), tg: +t.tgt.toFixed(2), x: +t.px.toFixed(2), m: +t.m.toFixed(1), g: +t.g.toFixed(2), why: t.why, add: t.nAdd, dry: shT[t.t0] ? 0 : 1, lab: t.lab, rt: +(t.g / (t.m * (t.lev || V1.rule().lev[inst] || 2))).toFixed(5), fee: V1.rule().fee, sd: t.side }; });   // 장세별 성적표용: lab = 진입 신호 봉(마감)의 장세, rt = 명목 대비 순수익률(수수료·펀딩 반영), fee = 규칙 설정값
     var o = r.open && r.open.t0 >= START ? r.open : null, op = null;
     if (o) op = { t0: o.t0, e: +o.e0.toFixed(2), avg: +o.avg.toFixed(2), stop: +o.stop.toFixed(2), s0: +o.s0.toFixed(2), tg: +o.tgt.toFixed(2), m: +o.m.toFixed(1), add: o.nAdd, lev: o.lev, px: lastC, gUnreal: +(o.side * (lastC / o.avg - 1) * o.m * o.lev).toFixed(2), dry: rs.open && rs.open.t0 === o.t0 ? 0 : 1 };
     var shTr = rs.trades.filter(function (t) { return t.t0 >= START; });
-    out.syms[key] = { trades: trades, open: op, lastBar: lastBar, lastClose: lastC, lev: o ? o.lev : V1.rule().lev[inst] };
+    var LB = B.analyse(S.d, B.defaults()).labels, q0 = Math.max(0, S.d.t.findIndex(function (x) { return x >= START; }) - 24), SR = { t: S.d.t.slice(q0), c: S.d.c.slice(q0), labs: LB.slice(q0).map(function (x) { return require('../regime_eval.js').KEYS.indexOf(x); }) };   // 기록 시작 24봉 전부터의 종가·장세(벤치마크·전환 구간 계산용)
+    out.syms[key] = { series: SR, trades: trades, open: op, lastBar: lastBar, lastClose: lastC, lev: o ? o.lev : V1.rule().lev[inst] };
     trades.forEach(function (t) { tot.n++; tot.g += t.g; if (t.g > 0) tot.win++; }); shTr.forEach(function (t) { sh.n++; sh.g += t.g; });
     console.log(key, '마지막 봉', new Date((lastBar - 3600) * 1000).toISOString(), '기록 거래', trades.length, '진행 중', op ? '있음' : '없음', '(그림자 거래', shTr.length + ')');
   });
