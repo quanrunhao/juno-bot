@@ -37,10 +37,10 @@ function run(d, inst, O) {
   }
   return T;
 }
-module.exports = { run: run, P: P };
-if (require.main === module) {
+function report(title, runFn) {   // 같은 잣대(2년/앞 1.5년/최근 6개월, 롱·숏 분리, 상위 N 제외, 장세반대 청산 끔/켬)로 출력
+
   var SYMS = ['BTC-USDT-SWAP', 'ETH-USDT-SWAP'], D = {}; SYMS.forEach(function (s) { D[s] = pb.resample(bt.load(s, '15m'), 60); });
-  function all(O) { var T = []; SYMS.forEach(function (s) { run(D[s], s, O).forEach(function (t) { t.sym = s.slice(0, 3); T.push(t); }); }); return T; }
+  function all(O) { var T = []; SYMS.forEach(function (s) { runFn(D[s], s, O).forEach(function (t) { t.sym = s.slice(0, 3); T.push(t); }); }); return T; }
   var sum = function (a) { return a.reduce(function (x, t) { return x + t.g; }, 0); };
   var pf = function (a) { var w = 0, l = 0; a.forEach(function (t) { if (t.g > 0) w += t.g; else l -= t.g; }); return l ? w / l : Infinity; };
   var mdd = function (a) { var s = a.slice().sort(function (x, y) { return x.t1 - y.t1; }), e = 0, pk = 0, w = 0; s.forEach(function (t) { e += t.g; if (e > pk) pk = e; if (pk - e > w) w = pk - e; }); return w; };
@@ -48,10 +48,12 @@ if (require.main === module) {
   var PER = [['전체 2년', function () { return true; }], ['앞 1.5년', function (t) { return t.t0 < SPLIT; }], ['최근 6개월', function (t) { return t.t0 >= SPLIT; }]];
   [['A. 장세반대 청산 끔', {}], ['B. 장세반대 청산 켬', { regimeExit: true }]].forEach(function (v) {
     var T = all(v[1]), L = T.filter(function (t) { return t.side > 0; }), S = T.filter(function (t) { return t.side < 0; });
-    console.log('\n################ v2 후보 1 · ' + v[0] + ' ################ (롱 ' + L.length + ' / 숏 ' + S.length + ', 청산 사유 ' + JSON.stringify(T.reduce(function (m, t) { m[t.why] = (m[t.why] || 0) + 1; return m; }, {})) + ')');
+    console.log('\n################ ' + title + ' · ' + v[0] + ' ################ (롱 ' + L.length + ' / 숏 ' + S.length + ', 청산 사유 ' + JSON.stringify(T.reduce(function (m, t) { m[t.why] = (m[t.why] || 0) + 1; return m; }, {})) + ')');
     PER.forEach(function (p) {
       console.log('== ' + p[0]); console.log('  전체  ' + f(T.filter(p[1]))); console.log('  롱    ' + f(L.filter(p[1]))); console.log('  숏    ' + f(S.filter(p[1])));
       var X = T.filter(p[1]).sort(function (a, b) { return b.g - a.g; }); console.log('  상위 N 제외: ' + [1, 2, 3].map(function (k) { return k + '개 → $' + sum(X.slice(k)).toFixed(0) + ' PF ' + pf(X.slice(k)).toFixed(2); }).join(' · '));
     });
   });
 }
+module.exports = { run: run, P: P, report: report, ema: ema, sma: sma, std: std };
+if (require.main === module) report('v2 후보 1', run);
