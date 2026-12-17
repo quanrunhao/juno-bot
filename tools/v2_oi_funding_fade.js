@@ -3,7 +3,7 @@
 // 청산: 손절 ATR14×2, 익절 ATR14×3(같은 봉에서 둘 다 닿으면 손절 우선), 48봉 경과 시 다음 봉 시가 강제 청산. 체결은 다음 봉 시가.
 // 비용: 수수료 R2.fee(0.07% 왕복) + 슬리피지 편도 0.05%×(진입·청산 각각, 왕복 0.1%, 익절 포함 모든 체결에 보수적으로) + 펀딩 반영.
 // 시점 규칙(미래 참조 방지): 봉 i 의 OI = 그 봉 안 마지막 15분 표본(봉 시작+45분, 마감 전에 확정). 펀딩 = 봉 마감 시각 이전 가장 최근 정산값(9시간 안). 펀딩 자료는 2026-11-30까지라 그 뒤엔 신호가 없다.
-// 사용: node tools/v2_oi_funding_fade.js
+// 사용: node tools/v2_oi_funding_fade.js [4b]   (4b = 숏 전용·펀딩 ≥0.01%·OI ≥+3%·이상 표본 제거)
 var fs = require('fs'), bt = require('./backtest.js'), pb = require('./pullback_stats.js'), B = require('../mix.js'), DV = require('./derivs.js'), R2 = require('./backtest2.js').R2, V = require('./v2_bb_squeeze.js');
 var P = { fund: 0.0001, oiX: 10, oiBars: 3, h24: 24, atr: 14, stopAtr: 2.0, tpAtr: 3.0, maxBars: 48, slip: 0.0005, base: 25, fee: R2.fee }, MAP = { 'BTC-USDT-SWAP': 'BTCUSDT', 'ETH-USDT-SWAP': 'ETHUSDT' }, STAT = {};
 function oiSeries(inst, d) {   // 봉마다 OI(코인 수량): 봉 시작 ~ +45분 사이 가장 늦은 15분 표본
@@ -12,8 +12,14 @@ function oiSeries(inst, d) {   // 봉마다 OI(코인 수량): 봉 시작 ~ +45�
   for (i = 0; i < d.t.length; i++) { while (k + 1 < L.length && L[k + 1][0] <= d.t[i] + 2700) k++; if (L[k][0] <= d.t[i] + 2700 && L[k][0] >= d.t[i]) out[i] = L[k][1]; }
   return out;
 }
-function run(d, inst) {
-  var N = d.c.length, lev = R2.lev[inst] || 2, atr = B.atr(d, P.atr), oi = oiSeries(inst, d), FL = DV.fundingList(inst), T = [], pos = null, pend = null, fk = 0, i, q, S = STAT[inst] = { bars: 0, fund: 0, oi10: 0, oiDown: 0, brk: 0, sig: 0 };
+function run(d, inst, O) {
+  O = O || {};   // O: { shortOnly, fundGe(펀딩 ≥ 기준, 기본은 > 기준), oiX(OI 변화 기준 %), cleanOi(OI 이상 표본 제거) } — 후보 4b 용, 없으면 후보 4 명세 그대로
+  var N = d.c.length, lev = R2.lev[inst] || 2, atr = B.atr(d, P.atr), oi = oiSeries(inst, d), oiX = O.oiX != null ? O.oiX : P.oiX, fundEps = O.fundGe ? 1e-9 : 0, removed = 0, FL = DV.fundingList(inst), T = [], pos = null, pend = null, fk = 0, i, q, S = STAT[inst] = { bars: 0, fund: 0, oi10: 0, oiDown: 0, brk: 0, sig: 0 };
+  if (O.cleanOi) {   // 이상 표본 제거: 직전 24봉 OI 중앙값의 절반 미만이거나 2배 초과인 값(1시간에 OI가 절반이 되거나 2배가 되는 일은 자료 오류)을 없앤다
+    var clean = oi.slice(), w, med, x2; for (i = 0; i < N; i++) { if (oi[i] == null) continue; w = []; for (q = Math.max(0, i - 24); q < i; q++) if (clean[q] != null) w.push(clean[q]); if (w.length < 6) continue; w.sort(function (a, b) { return a - b; }); med = w[w.length >> 1]; x2 = oi[i] / med; if (x2 < 0.5 || x2 > 2) { clean[i] = null; removed++; } }
+    oi = clean;
+  }
+  S.removed = removed;
   var chg = oi.map(function (x, k) { return k >= P.h24 && x != null && oi[k - P.h24] ? (x / oi[k - P.h24] - 1) * 100 : null; });
   function close(k, px, why, tEx) {
     var not = P.base * lev, fund = 0, ex = px * (1 - pos.side * P.slip), en = pos.e * (1 + pos.side * P.slip);
@@ -34,10 +40,10 @@ function run(d, inst) {
     if (pos || atr[i] == null || oi[i] == null || oi[i - 1] == null) continue;
     while (fk + 1 < FL.length && FL[fk + 1][0] <= d.t[i] + 3600) fk++;
     var fr = FL.length && FL[fk][0] <= d.t[i] + 3600 && d.t[i] + 3600 - FL[fk][0] <= 9 * 3600 ? FL[fk][1] : null; if (fr == null) continue;
-    var hot = false; for (q = i - P.oiBars; q < i; q++) if (chg[q] != null && chg[q] >= P.oiX) hot = true;
-    S.bars++; if (Math.abs(fr) > P.fund) S.fund++; if (hot) S.oi10++; if (hot && oi[i] < oi[i - 1]) S.oiDown++;
+    var hot = false; for (q = i - P.oiBars; q < i; q++) if (chg[q] != null && chg[q] >= oiX) hot = true;
+    S.bars++; if (Math.abs(fr) > P.fund - fundEps) S.fund++; if (hot) S.oi10++; if (hot && oi[i] < oi[i - 1]) S.oiDown++;
     if (!hot || !(oi[i] < oi[i - 1])) continue;
-    var side = (fr > P.fund && d.c[i] < d.l[i - 1]) ? -1 : (fr < -P.fund && d.c[i] > d.h[i - 1]) ? 1 : 0;
+    var side = (fr > P.fund - fundEps && d.c[i] < d.l[i - 1]) ? -1 : (!O.shortOnly && fr < -P.fund + fundEps && d.c[i] > d.h[i - 1]) ? 1 : 0;
     if (!side) continue; S.sig++;
     var e = d.o[i + 1]; pos = { side: side, i0: i + 1, e: e, stop: e - side * P.stopAtr * atr[i], tp: e + side * P.tpAtr * atr[i] };
   }
@@ -45,6 +51,8 @@ function run(d, inst) {
 }
 module.exports = { run: run, P: P, STAT: STAT };
 if (require.main === module) {
-  V.report('v2 후보 4 (펀딩·OI 역추세)', run, 60, [['명세 그대로(슬리피지 반영)', {}]]);
-  console.log('\n신호 깔때기(펀딩 자료가 있는 봉 기준): ' + Object.keys(STAT).map(function (k) { var s = STAT[k]; return k.slice(0, 3) + ' 봉 ' + s.bars + ' → |펀딩|>0.01% ' + s.fund + ' · OI 급증 이력 ' + s.oi10 + ' · +OI 감소 ' + s.oiDown + ' → 최종 신호(포지션 없을 때만) ' + s.sig; }).join(' | '));
+  var mode = process.argv[2];
+  if (mode === '4b') V.report('v2 후보 4b (숏 전용, 펀딩 ≥0.01%·OI ≥+3%, 이상 표본 제거)', run, 60, [['4b 명세', { shortOnly: true, fundGe: true, oiX: 3, cleanOi: true }]]);
+  else V.report('v2 후보 4 (펀딩·OI 역추세)', run, 60, [['명세 그대로(슬리피지 반영)', {}]]);
+  console.log('\n신호 깔때기(펀딩 자료가 있는 봉 기준): ' + Object.keys(STAT).map(function (k) { var s = STAT[k]; return k.slice(0, 3) + ' 봉 ' + s.bars + ' → |펀딩|>0.01% ' + s.fund + ' · OI 급증 이력 ' + s.oi10 + ' · +OI 감소 ' + s.oiDown + ' → 최종 신호(포지션 없을 때만) ' + s.sig + (s.removed ? ' (이상 OI 표본 제거 ' + s.removed + '개)' : ''); }).join(' | '));
 }
