@@ -1,0 +1,23 @@
+<!DOCTYPE html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>장세 판별기 예제</title>
+<body style="font-family:sans-serif;background:#111;color:#eee;padding:16px">
+<h3>BTC-USDT-SWAP 15분봉 장세</h3><div id="out">불러오는 중…</div><div id="bars"></div>
+<script src="junobot-regime.js"></script>
+<script>
+// OKX 공개 시세(마감 봉만, 최신순) → 오래된 순으로 뒤집어 넣는다. 30일치 ≈ 2,880봉 이상 권장(여기선 1,500봉).
+function get(after, acc, cb) {
+  var u = 'https://www.okx.com/api/v5/market/history-candles?instId=BTC-USDT-SWAP&bar=15m&limit=100' + (after ? '&after=' + after : '');
+  var x = new XMLHttpRequest(); x.open('GET', u); x.onload = function () {
+    var r = JSON.parse(x.responseText).data || [];
+    r.forEach(function (k) { if (k[8] === '1') acc.push({ t: +k[0], o: +k[1], h: +k[2], l: +k[3], c: +k[4], v: +k[5] }); });
+    if (acc.length < 1500 && r.length) get(r[r.length - 1][0], acc, cb); else cb(acc);
+  }; x.send();
+}
+get(null, [], function (acc) {
+  acc.sort(function (a, b) { return a.t - b.t; });
+  var r = JunoRegime.analyze(acc);
+  document.getElementById('out').innerHTML = '<b style="color:' + r.color + '">' + (r.mixed ? r.mixed.name : r.name) + '</b> — ' + r.guide;
+  document.getElementById('bars').innerHTML = JunoRegime.KEYS.map(function (k) {
+    return '<div>' + JunoRegime.LABELS[k].name + ' ' + Math.round(r.ratios[k] * 100) + '%</div>'; }).join('');
+});
+</script></body></html>
