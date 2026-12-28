@@ -1,1 +1,1 @@
-{"updated":1797983311,"items":[]}
+{"updated":1798481297,"items":[{"id":"AAPL|1798480800|1","sym":"AAPL","mk":"stock","side":1,"t":1798480800,"tc":1798482600,"price":344.265,"zlo":342.471,"zhi":343.951,"tiers":"34","sc":3,"v":1.73,"plan":{"e":344.265,"stop":340.693,"stopPct":-1.04,"t1":null,"t1Pct":null,"rr1":null,"t2":347.99,"t2Pct":1.08,"rr2":1.04},"facts":{"inc200":false,"d200":0.62,"wrong20":0,"er":0.2,"vr":0.15,"wick":0,"bigWick":0.19,"maxVr12":2.34,"lab":"n/a"},"pre":true}]}
